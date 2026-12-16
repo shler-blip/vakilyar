@@ -95,9 +95,49 @@ def parse_tables(tables: list[dict], kind: str) -> tuple[list[dict], dict]:
 
 
 DETAIL_LABELS = {"overview": "خلاصه پرونده", "workflow": "روند کار پرونده", "subcases": "ردیف‌های فرعی"}
+WORKFLOW_DATE = r"1[34]\d{2}[/.-]\d{1,2}[/.-]\d{1,2}"
+WORKFLOW_ROW = re.compile(
+    r"(?<!\S)(\d{1,5})\s*[-–—.)ـ:]\s*(?=[آ-ی])"
+)
 
 
-def parse_workflow(tables, lines):
+def parse_numbered_workflow(lines):
+    text = "\n".join(lines)
+    numbered = list(WORKFLOW_ROW.finditer(text))
+    if not numbered:
+        return []
+    events = []
+    for index, marker in enumerate(numbered):
+        end = numbered[index + 1].start() if index + 1 < len(numbered) else len(text)
+        description = normalize(text[marker.end():end])
+        if not description or SENSITIVE.search(description):
+            continue
+        event = {"row": marker[1], "description": description}
+        notice = re.match(
+            rf"ابلاغ(?:یه)?(?:\s+(?:شماره|شناسه)\s*[:：]?\s*(\d{{6,22}})(?!\d))?"
+            rf"\s+(?:مورخ|به\s*تاریخ)\s*({WORKFLOW_DATE})",
+            description,
+        )
+        if notice:
+            if notice[1]:
+                event["notice_id"] = notice[1]
+            event["notice_date"] = notice[2]
+            delivered = re.search(
+                rf"در\s+تاریخ\s+({WORKFLOW_DATE})\s+ابلاغ\s+(?:شد|و\s+به)",
+                description,
+            )
+            if delivered:
+                event["served_date"] = delivered[1]
+                event["event_date"] = delivered[1]
+        else:
+            date = re.search(rf"در\s+تاریخ\s+({WORKFLOW_DATE})", description)
+            if date:
+                event["event_date"] = date[1]
+        events.append(event)
+    return events
+
+
+def parse_workflow(tables, lines, raw_lines=()):
     events = []
     for table in tables:
         headers = [normalize(label) for label in table["headers"]]
@@ -123,6 +163,9 @@ def parse_workflow(tables, lines):
                 events.append(event)
     if events:
         return events
+    numbered = parse_numbered_workflow(lines) or parse_numbered_workflow(raw_lines)
+    if numbered:
+        return numbered
     # Some layouts render numbered blocks instead of a table. Require a
     # numbered block and explicitly labelled values before structuring it.
     blocks = re.split(r"(?m)^(?:شماره\s*)?ردیف(?:\s*روند)?\s*[:：]?\s*(\d{1,5})(?!\d)", "\n".join(lines))
@@ -155,7 +198,8 @@ def parse_detail(data: dict, kind: str, url: str) -> list[dict]:
             suppress_next = False
             continue
         if SENSITIVE.search(line):
-            suppress_next = bool(re.fullmatch(r"[\w\s:：]+", line) and not re.search(r"\d", line))
+            suppress_next = bool(SENSITIVE.fullmatch(line.rstrip(":： ").strip()) or
+                                 (line.endswith((":", "：")) and not re.search(r"\d", line)))
             continue
         clean.append(line)
     text = "\n".join(clean)[:80000]
@@ -170,7 +214,7 @@ def parse_detail(data: dict, kind: str, url: str) -> list[dict]:
         "dates": dates,
     }
     if kind == "workflow":
-        record["workflow_events"] = parse_workflow(data.get("tables", []), clean)
+        record["workflow_events"] = parse_workflow(data.get("tables", []), clean, lines)
     return [record]
 
 

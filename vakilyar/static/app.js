@@ -105,8 +105,8 @@ function renderCase(caseData) {
       source.open = record.kind === 'cases';
       source.append(fieldList(record.fields));
       if (record.workflow_events?.length) {
-        source.append(table(['ردیف روند', 'شماره ابلاغیه', 'تاریخ ابلاغ', 'تاریخ روند', 'شرح روند'],
-          record.workflow_events.map(event => [event.row, event.notice_id, event.notice_date, event.event_date, event.description])));
+        source.append(table(['ردیف روند', 'شماره ابلاغیه', 'تاریخ ابلاغیه', 'تاریخ ابلاغ ثبت‌شده', 'تاریخ روند', 'شرح روند'],
+          record.workflow_events.map(event => [event.row, event.notice_id, event.notice_date, event.served_date, event.event_date, event.description])));
       }
       group.append(source);
     }

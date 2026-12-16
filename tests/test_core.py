@@ -156,6 +156,36 @@ def test_structured_workflow_and_latest_case_event(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("single_line", [False, True])
+def test_numbered_workflow_distinguishes_notice_delivery_and_future_hearing(tmp_path, single_line):
+    source = "140500000000000001"
+    url = f"https://resultcase.adliran.ir/ResultCase/Details?caseNo={source}&subNo=2"
+    data = {"lines": [
+        "آخرین تغییر ثبت شده برای این پرونده مربوط به تاریخ 1405/09/18 است",
+        "رمز وارد شده مربوط به شخص ساختگی می باشد",
+        "۱-پرونده مقید به وقت نظارت به تاریخ ۱۴۰۶/۱۱/۱۴ است",
+        "۲-ابلاغیه شماره ۱۴۰۵۰۰۰۰۰۰۰۰۰۰۱ مورخ ۱۴۰۵/۰۳/۲۶ در تاریخ ۱۴۰۵/۰۳/۲۷ ابلاغ و به دفتر شعبه اعاده شد",
+        "۳-ابلاغیه شماره ۱۴۰۵۰۰۰۰۰۰۰۰۰۰۱ مورخ ۱۴۰۵/۰۳/۲۶ جهت حضور در تاریخ ۱۴۰۶/۰۶/۲۲ صادر شد",
+        "۴-ابلاغیه مورخ ۱۴۰۵/۰۶/۲۰ جهت حضور در تاریخ ۱۴۰۶/۰۶/۲۲ صادر شد",
+        "۵-در تاریخ ۱۴۰۵/۰۹/۱۸ وقت نظارت تجدید و برای تاریخ ۱۴۰۶/۱۱/۱۴ تعیین شد",
+    ]}
+    if single_line:
+        data["lines"] = [" ".join(data["lines"])]
+    record = parse_detail(data, "workflow", url)[0]
+    events = record["workflow_events"]
+    assert [event["row"] for event in events] == ["1", "2", "3", "4", "5"]
+    assert events[1]["notice_id"] == events[2]["notice_id"] == "140500000000001"
+    assert events[1]["notice_date"] == "1405/03/26"
+    assert events[1]["served_date"] == "1405/03/27"
+    assert "event_date" not in events[0] and "event_date" not in events[2]
+    assert "notice_id" not in events[3] and events[3]["notice_date"] == "1405/06/20"
+    assert "شخص ساختگی" not in record["fields"]["متن قابل مشاهده"]
+    store = Store(tmp_path / "workflow.sqlite3", TestProtector())
+    store.save("workflow", [record], "first")
+    latest = store.case_workspace(source)["latest_workflow"]
+    assert [(event["date"], event["row"]) for event in latest] == [("1405/09/18", "5")]
+
+
 def test_case_workspace_browser_search_history_and_note(local):
     client, _, store, worker = local
     worker.progress = Progress()
