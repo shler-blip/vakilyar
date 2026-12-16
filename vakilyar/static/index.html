@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="local-token" content="__LOCAL_TOKEN__">
+  <title>وکیل‌یار محلی</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <h1>وکیل‌یار محلی</h1>
+  <p>اتصال به حساب شخصی و دریافت اطلاعات در پشت‌صحنه؛ همهٔ مراحل در همین صفحه انجام می‌شود.</p>
+  <div id="message" role="status" aria-live="polite">در حال بررسی برنامه…</div>
+
+  <section>
+    <h2>اتصال و به‌روزرسانی</h2>
+    <fieldset id="scope">
+      <legend>اطلاعات موردنظر</legend>
+      <label><input id="source-cases" type="checkbox" checked> پرونده‌ها</label>
+      <label><input id="source-notices" type="checkbox" checked> فهرست ابلاغیه‌ها</label>
+      <label><input id="include-details" type="checkbox" checked> خلاصه، روند کار و ردیف‌های فرعی پرونده‌ها</label>
+      <p><label><input id="include-notice-text" type="checkbox"> دریافت متن ابلاغ‌ها در صورت شناسایی لینک؛ ممکن است رؤیت ابلاغ در سامانهٔ رسمی ثبت شود.</label></p>
+    </fieldset>
+    <fieldset id="case-scope">
+      <legend>محدودهٔ پرونده‌ها</legend>
+      <label><input id="case-current" type="checkbox" checked> جاری</label>
+      <label><input id="case-archived" type="checkbox" checked> مختومه</label>
+      <label for="case-from">از تاریخ شمسی</label><input id="case-from" dir="ltr" value="1300/01/01" placeholder="1300/01/01" maxlength="10">
+      <label for="case-to">تا تاریخ شمسی</label><input id="case-to" dir="ltr" placeholder="امروزِ سامانه" maxlength="10">
+      <p>هر دسته جدا جستجو و با تعداد اعلام‌شدهٔ منبع تطبیق داده می‌شود. بازهٔ پیش‌فرض از ۱۳۰۰ تا امروز است؛ آن را می‌توانید تغییر دهید.</p>
+    </fieldset>
+    <label for="notice-scope">فهرست ابلاغ‌ها</label>
+    <select id="notice-scope"><option value="viewed_only">فقط مشاهده‌شده‌ها</option><option value="all_lists">همهٔ فهرست‌های قابل تشخیص</option></select>
+    <p>ابتدا اتصال را آماده کنید؛ کد ملی، رمز شخصی و سپس رمز پیامکی در همین صفحه از شما خواسته می‌شود. هر سامانه ممکن است ورود یا رمز موقت جدا بخواهد.</p>
+    <button id="start">اتصال و دریافت اطلاعات</button>
+    <button id="cancel" disabled>لغو دریافت و قطع اتصال</button>
+    <p>رمز شخصی و رمز پیامکی در فایل یا پایگاه داده ذخیره نمی‌شوند. پس از پایان، به‌روزرسانی بعدی تا زمانی که نشست معتبر باشد از همان اتصال استفاده می‌کند.</p>
+
+    <form id="credentials-form" hidden autocomplete="off">
+      <h3>ورود به حساب ثنا</h3>
+      <label for="national-id">کد ملی</label>
+      <input id="national-id" type="text" inputmode="numeric" maxlength="10" autocomplete="off" required dir="ltr">
+      <label for="password">رمز شخصی ثنا</label>
+      <input id="password" type="password" autocomplete="off" maxlength="256" required dir="ltr">
+      <div id="captcha-block" hidden>
+        <p>تصویر امنیتی سامانهٔ رسمی</p>
+        <img id="captcha-image" alt="تصویر امنیتی عدل ایران">
+        <label for="captcha-input">کد تصویر</label><input id="captcha-input" inputmode="numeric" autocomplete="off" maxlength="16" dir="ltr">
+      </div>
+      <button type="submit">ادامه و درخواست رمز موقت</button>
+    </form>
+
+    <form id="otp-form" hidden autocomplete="off">
+      <h3>تأیید رمز موقت</h3>
+      <p id="otp-delivery" role="status"></p>
+      <label for="otp">رمز پیامک‌شده</label>
+      <input id="otp" type="password" inputmode="numeric" maxlength="12" autocomplete="off" required dir="ltr">
+      <button type="submit">تأیید و ادامهٔ دریافت</button>
+      <button id="resend-otp" type="button" disabled>ارسال مجدد رمز موقت</button>
+      <p>نمایش این فرم به‌تنهایی به معنی ارسال یا تحویل پیامک نیست. ارسال مجدد فقط با این دکمه انجام می‌شود و بین دو درخواست حداقل ۶۰ ثانیه فاصله دارد.</p>
+    </form>
+  </section>
+
+  <section aria-labelledby="progress-title">
+    <h2 id="progress-title">پیشرفت دریافت</h2>
+    <progress id="progress" max="100" value="0"></progress>
+    <strong id="progress-label">هنوز شروع نشده است.</strong>
+    <p id="job-message"></p>
+    <p id="job-counts"></p>
+    <p>درصد، مربوط به کارهای شناسایی‌شده است. تا پیش از مشخص‌شدن تعداد، پیشرفت به شکل «در حال شناسایی» نمایش داده می‌شود. خطا یا محدودیت هر بخش جدا گزارش می‌شود و به معنی دریافت کامل نیست.</p>
+    <div id="services" class="table-wrap"></div>
+    <div id="coverage" class="table-wrap"></div>
+    <div id="issues" role="status"></div>
+  </section>
+
+  <section>
+    <h2>اطلاعات دریافت‌شده</h2>
+    <p id="counts"></p>
+    <label for="filter">نمایش</label>
+    <select id="filter">
+      <option value="">همه</option><option value="cases">پرونده‌ها</option>
+      <option value="notifications">فهرست ابلاغیه‌ها</option><option value="overview">خلاصه‌ها</option>
+      <option value="workflow">روند کارها</option><option value="subcases">ردیف‌های فرعی</option>
+      <option value="notification_text">متن ابلاغ‌ها</option>
+    </select>
+    <label for="category-filter">دستهٔ پرونده</label>
+    <select id="category-filter"><option value="">همه</option><option value="current">جاری</option><option value="archived">مختومه</option><option value="unknown">هنوز دسته‌بندی نشده</option></select>
+    <button id="load">تازه‌کردن نمایش اطلاعات ذخیره‌شده</button>
+    <div id="records" class="table-wrap"></div>
+    <button id="records-prev" disabled>صفحهٔ قبل</button><span id="records-page"></span><button id="records-next" disabled>صفحهٔ بعد</button>
+    <p>تاریخ‌های یافت‌شده نیازمند بررسی‌اند؛ تقویم و محاسبهٔ مهلت حقوقی هنوز اضافه نشده است.</p>
+    <details><summary>گزارش ذخیره‌ها</summary><div id="runs" class="table-wrap"></div></details>
+    <details><summary>تاریخچهٔ دریافت و پوشش دسته‌ها</summary><div id="sync-reports" class="table-wrap"></div></details>
+  </section>
+
+  <section>
+    <h2>دادهٔ محلی</h2>
+    <p>این نسخه برای یک حساب شخصی است. اطلاعات پرونده با حفاظت حساب ویندوز روی همین دستگاه نگهداری می‌شود. برای تغییر صاحب حساب ابتدا دریافت را لغو و داده‌ها را پاک کنید.</p>
+    <button id="clear">حذف داده‌های محلی و قطع اتصال</button>
+  </section>
+</body>
+</html>
