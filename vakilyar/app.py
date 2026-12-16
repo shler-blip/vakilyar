@@ -12,12 +12,12 @@ from typing import Literal
 from fastapi import FastAPI, Request, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, UUID4, field_validator, model_validator
 
 from .browser import BrowserProblem, BrowserWorker
 from .security import ProtectionError, WindowsProtector, official_url
 from .storage import Store
-from .extract import normalize
+from .extract import identifier, normalize
 from .progress import Progress, OperationConflict
 import re
 from .scope import jalali_date
@@ -46,6 +46,32 @@ class SaveRequest(StrictModel):
 
 class ClearRequest(StrictModel):
     confirmation: Literal["حذف داده‌های محلی"]
+
+
+class CaseRequest(StrictModel):
+    case_number: str = Field(max_length=64)
+
+    @field_validator("case_number")
+    @classmethod
+    def valid_case_number(cls, value):
+        case_number = identifier(value)
+        if case_number is None:
+            raise ValueError("Invalid case number")
+        return case_number
+
+
+class CaseLookupRequest(CaseRequest):
+    history_offset: int = Field(default=0, ge=0)
+
+
+class CaseNoteRequest(CaseRequest):
+    id: UUID4
+    text: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def trim_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class SyncRequest(StrictModel):
@@ -325,6 +351,23 @@ def create_app(*, store=None, browser=None, port: int = 8765) -> FastAPI:
                       category: Literal['current','archived','unknown'] | None=None,
                       offset: int=Query(default=0,ge=0),limit: int=Query(default=200,ge=1,le=500)):
         return app.state.store.record_page(kind,category,offset=offset,limit=limit)
+
+    @app.post("/api/cases/lookup")
+    def lookup_case(body: CaseLookupRequest):
+        case = app.state.store.case_workspace(body.case_number, history_offset=body.history_offset)
+        if case is None:
+            return JSONResponse({"message": "پرونده‌ای با این شماره در داده‌های محلی پیدا نشد."}, status_code=404)
+        return case
+
+    @app.post("/api/cases/notes", status_code=201)
+    def add_case_note(body: CaseNoteRequest):
+        try:
+            note = app.state.store.add_case_note(body.case_number, str(body.id), body.text)
+        except ValueError:
+            return JSONResponse({"message": "شناسهٔ این یادداشت قبلاً استفاده شده است."}, status_code=409)
+        if note is None:
+            return JSONResponse({"message": "پرونده در داده‌های محلی پیدا نشد."}, status_code=404)
+        return note
 
     @app.post("/api/data/clear")
     async def clear(body: ClearRequest):

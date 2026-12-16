@@ -18,3 +18,11 @@ table { border-collapse: collapse; width: 100%; margin: 12px 0; text-align: righ
 td, th { border: 1px solid #bbb; padding: 6px; vertical-align: top; }
 th { background: #f4f4f4; } .table-wrap { overflow-x: auto; }
 dl { margin: 4px; } dt { font-weight: bold; } dd { margin: 0 12px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#case-status[data-error="true"], #case-note-status[data-error="true"] { color: #7a1616; }
+#case-result h4 { margin: 16px 0 6px; }
+.case-list > details { border: 1px solid #ccc; padding: 6px 10px; margin-block: 6px; }
+.case-list summary { cursor: pointer; }
+.case-source { margin-inline-start: 12px; }
+#case-note-text { box-sizing: border-box; display: block; width: min(100%, 42rem); font: inherit; margin: 5px 0; padding: 6px; resize: vertical; }
+#case-notes p, #case-history td { white-space: pre-wrap; overflow-wrap: anywhere; }
+#case-notes article { border-inline-start: 2px solid #bbb; padding-inline-start: 10px; margin-block: 10px; }

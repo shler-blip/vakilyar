@@ -16,6 +16,8 @@ let captchaUrl = null;
 let busy = false;
 let recordsOffset = 0;
 const recordsLimit = 200;
+let activeCase = null;
+let pendingNote = null;
 
 function message(text, error = false) { $('message').textContent = text; $('message').dataset.error = String(error); }
 async function request(path, body, binary = false) {
@@ -43,14 +45,120 @@ function table(headers, rows) {
   }
   return el;
 }
+function fieldList(fields) {
+  const list = document.createElement('dl');
+  for (const [key, value] of Object.entries(fields)) {
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = key;
+    dd.textContent = value;
+    list.append(dt, dd);
+  }
+  return list;
+}
+function detailsWith(title) {
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = title;
+  details.append(summary);
+  return details;
+}
+function caseStatus(id, text, error = false) {
+  $(id).textContent = text;
+  $(id).dataset.error = String(error);
+}
+function renderCaseNotes(notes) {
+  const items = notes.map(note => {
+    const item = document.createElement('article');
+    const time = document.createElement('time');
+    time.dateTime = note.created_at;
+    time.textContent = timestamp(note.created_at);
+    const text = document.createElement('p');
+    text.dir = 'auto';
+    text.textContent = note.text;
+    item.append(time, text);
+    return item;
+  });
+  $('case-notes').replaceChildren(...(items.length ? items : ['هنوز یادداشتی ثبت نشده است.']));
+}
+function renderCase(caseData) {
+  $('selected-case').textContent = caseData.case_number;
+  const groups = new Map();
+  for (const record of caseData.records) {
+    const subcase = record.subcase || '';
+    if (!groups.has(subcase)) groups.set(subcase, []);
+    groups.get(subcase).push(record);
+  }
+  const subcases = [...groups.keys()].sort((a, b) => a.localeCompare(b, 'fa', {numeric: true}));
+  $('case-subcases').replaceChildren(...subcases.map(subcase => {
+    const group = detailsWith(subcase ? `ردیف فرعی ${subcase}` : 'اطلاعات بدون شمارهٔ ردیف فرعی');
+    group.open = true;
+    for (const record of groups.get(subcase)) {
+      const source = detailsWith(`${labels[record.kind]} — دریافت ${timestamp(record.last_seen)}`);
+      source.className = 'case-source';
+      source.open = record.kind === 'cases';
+      source.append(fieldList(record.fields));
+      group.append(source);
+    }
+    return group;
+  }));
+  const history = caseData.history.map(event => {
+    const subcase = event.subcase ? ` — ردیف ${event.subcase}` : '';
+    const entry = detailsWith(`${timestamp(event.replaced_at)} — ${labels[event.kind]}${subcase}`);
+    if (event.changes.length) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'table-wrap';
+      wrapper.append(table(['فیلد', 'پیش از تغییر', 'پس از تغییر'],
+        event.changes.map(change => [change.field, change.before, change.after])));
+      entry.append(wrapper);
+    } else {
+      entry.append('نسخهٔ دریافتی به‌روزرسانی شد.');
+    }
+    return entry;
+  });
+  $('case-history').replaceChildren(...(history.length ? history : ['هنوز تغییری ثبت نشده است.']));
+  $('case-history-prev').disabled = caseData.history_offset === 0;
+  $('case-history-next').disabled = !caseData.more_history;
+  $('case-history-navigation').hidden = !caseData.history_offset && !caseData.more_history;
+  renderCaseNotes(caseData.notes);
+  $('case-result').hidden = false;
+}
+async function lookupCase(caseNumber, offset = 0) {
+  caseStatus('case-status', 'در حال خواندن پرونده…');
+  try {
+    const result = await request('/api/cases/lookup', {case_number: caseNumber, history_offset: offset});
+    if (result.case_number !== activeCase?.case_number) {
+      $('case-note-text').value = '';
+      caseStatus('case-note-status', '');
+      pendingNote = null;
+    }
+    activeCase = result;
+    $('case-number').value = result.case_number;
+    renderCase(result);
+    caseStatus('case-status', '');
+  } catch (error) {
+    caseStatus('case-status', error.message, true);
+  }
+}
+function caseLink(record) {
+  if (record.kind !== 'cases') return record.source_id;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dir = 'ltr';
+  button.textContent = record.source_id;
+  button.addEventListener('click', () => {
+    $('case-number').value = record.source_id;
+    $('case-number').focus();
+    $('case-search').requestSubmit();
+  });
+  return button;
+}
 function recordTable(records) {
   if (!records.length) { $('records').textContent = 'هنوز داده‌ای برای نمایش وجود ندارد.'; return; }
   $('records').replaceChildren(table(['نوع', 'دسته در منبع', 'شماره در منبع', 'ردیف فرعی', 'اطلاعات', 'تاریخ‌های یافت‌شده', 'آخرین دریافت'], records.map(record => {
-    const details = document.createElement('details'); const summary = document.createElement('summary'); summary.textContent = 'نمایش اطلاعات'; details.append(summary);
-    const list = document.createElement('dl');
-    for (const [key, value] of Object.entries(record.fields)) { const dt = document.createElement('dt'); dt.textContent = key; const dd = document.createElement('dd'); dd.textContent = value; list.append(dt, dd); }
-    details.append(list);
-    return [labels[record.kind],record.kind==='cases'?(record.case_categories||['unknown']).map(key=>categoryLabels[key]).join('، '):'—', record.source_id, record.subcase || '—', details,
+    const details = detailsWith('نمایش اطلاعات');
+    details.append(fieldList(record.fields));
+    return [labels[record.kind],record.kind==='cases'?(record.case_categories||['unknown']).map(key=>categoryLabels[key]).join('، '):'—', caseLink(record), record.subcase || '—', details,
       (record.dates || []).map(d => `${d.label}: ${d.value} (بررسی شود)`).join('؛ ') || '—', timestamp(record.last_seen)];
   })));
 }
@@ -180,6 +288,46 @@ $('cancel').addEventListener('click', () => act(async () => {
   await request('/api/sync/cancel', {}); $('password').value = $('otp').value = '';
   message('درخواست توقف ثبت شد؛ اطلاعاتی که قبلاً ذخیره شده‌اند حفظ می‌شوند.');
 }));
+$('case-search').addEventListener('submit', event => {
+  event.preventDefault();
+  act(async () => {
+    const value = $('case-number').value;
+    if (activeCase && value !== activeCase.case_number && $('case-note-text').value.trim() &&
+        !window.confirm('متن یادداشت هنوز ثبت نشده است. پروندهٔ دیگری باز شود؟')) return;
+    await lookupCase(value);
+  });
+});
+$('case-history-prev').addEventListener('click', () => act(() =>
+  lookupCase(activeCase.case_number, activeCase.history_offset - activeCase.history_page_size)));
+$('case-history-next').addEventListener('click', () => act(() =>
+  lookupCase(activeCase.case_number, activeCase.history_offset + activeCase.history_page_size)));
+$('case-refresh').addEventListener('click', () => act(() => lookupCase(activeCase.case_number)));
+$('case-note-form').addEventListener('submit', event => {
+  event.preventDefault();
+  act(async () => {
+    const input = $('case-note-text');
+    const text = input.value.trim();
+    if (!activeCase || !text) {
+      caseStatus('case-note-status', 'متن یادداشت را وارد کنید.', true);
+      return;
+    }
+    if (pendingNote?.text !== text) pendingNote = {id: crypto.randomUUID(), text};
+    input.readOnly = true;
+    caseStatus('case-note-status', 'در حال ثبت یادداشت…');
+    try {
+      const note = await request('/api/cases/notes', {...pendingNote, case_number: activeCase.case_number});
+      activeCase.notes = [note, ...activeCase.notes.filter(item => item.id !== note.id)];
+      renderCaseNotes(activeCase.notes);
+      input.value = '';
+      pendingNote = null;
+      caseStatus('case-note-status', 'یادداشت ثبت شد.');
+    } catch (error) {
+      caseStatus('case-note-status', error.message, true);
+    } finally {
+      input.readOnly = false;
+    }
+  });
+});
 $('load').addEventListener('click', () => act(async () => { await loadSummary(); await loadRecords(); message('نمایش داده‌های ذخیره‌شده تازه شد.'); }));
 $('filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('filter').value!=='cases')$('category-filter').value='';await loadRecords();}));
 $('category-filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('category-filter').value)$('filter').value='cases';await loadRecords();}));
@@ -187,8 +335,14 @@ $('records-prev').addEventListener('click',()=>act(async()=>{recordsOffset=Math.
 $('records-next').addEventListener('click',()=>act(async()=>{recordsOffset+=recordsLimit;await loadRecords();}));
 $('source-cases').addEventListener('change',()=>{$('case-scope').disabled=!$('source-cases').checked;});
 $('clear').addEventListener('click', () => act(async () => {
-  if (!window.confirm('همهٔ داده‌های محلی همین برنامه حذف شود؟')) return;
+  if (!window.confirm('همهٔ داده‌های محلی و یادداشت‌ها حذف شوند؟')) return;
   await request('/api/data/clear', {confirmation: 'حذف داده‌های محلی'});
+  activeCase = pendingNote = null;
+  $('case-result').hidden = true;
+  $('case-number').value = $('case-note-text').value = '';
+  for (const id of ['selected-case', 'case-subcases', 'case-history', 'case-notes']) $(id).replaceChildren();
+  caseStatus('case-status', '');
+  caseStatus('case-note-status', '');
   await loadSummary(); await loadRecords(); message('داده‌های محلی پاک شدند.');
 }));
 act(async () => { await loadSummary(); await loadRecords(); message('برنامه آماده است. برای ورود در همین صفحه، اتصال و دریافت را شروع کنید.'); });

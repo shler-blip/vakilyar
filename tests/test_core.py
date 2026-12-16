@@ -4,13 +4,17 @@ import json
 import os
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from playwright.sync_api import expect, sync_playwright
 
 from vakilyar.app import create_app
 from vakilyar.browser import BrowserProblem
 from vakilyar.extract import parse_tables, parse_detail, redact_url_secrets
+from vakilyar.progress import Progress
 from vakilyar.security import WindowsProtector, official_url, safe_source
 from vakilyar.storage import Store
 
@@ -70,6 +74,107 @@ def local(tmp_path):
 @pytest.mark.parametrize('url', ['https://my.adliran.ir/', 'https://resultcase.adliran.ir/a?casePNo=123456'])
 def test_official_urls(url):
     assert official_url(url)
+
+
+def test_case_workspace_links_records_history_and_independent_notes(local):
+    client, headers, store, _ = local
+    first = sample_records()[0]
+    number = first["source_id"]
+    second = {**first, "key": "second", "subcase": "2"}
+    unrelated = {**first, "key": "unrelated", "source_id": number + "1"}
+    overview = {**first, "key": "overview", "kind": "overview", "subcase": "3"}
+    store.save("cases", [first, second, unrelated], "first")
+    store.save("overview", [overview], "first")
+    persian = number.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+    search = {"case_number": f"{persian[:4]} {persian[4:]}"}
+    result = client.post("/api/cases/lookup", headers=headers, json=search).json()
+    assert result["case_number"] == number
+    assert {row["subcase"] for row in result["records"]} == {"1", "2", "3"}
+    assert len(result["records"]) == 3
+    assert result["history"] == []
+
+    body = {**search, "id": str(uuid4()), "text": "  یادداشت نمونه\nخط دوم  "}
+    for _ in range(2):
+        response = client.post("/api/cases/notes", headers=headers, json=body)
+        assert response.status_code == 201
+        assert response.json()["text"] == "یادداشت نمونه\nخط دوم"
+    assert client.post("/api/cases/notes", headers=headers, json={**body, "text": "متن دیگر"}).status_code == 409
+    assert client.post("/api/cases/notes", headers=headers, json={**body, "text": "  "}).status_code == 422
+    assert client.post("/api/cases/lookup", headers=headers, json={"case_number": "123456"}).status_code == 404
+    assert client.post("/api/cases/lookup", json=search).status_code == 403
+
+    for index in range(21):
+        changed = {**first, "fields": {**first["fields"], "شعبه": f"شعبه {index}"}}
+        store.save("cases", [changed], "refresh")
+    assert store.save("cases", [changed], "unchanged")["unchanged"] == 1
+    result = client.post("/api/cases/lookup", headers=headers, json=search).json()
+    assert [note["id"] for note in result["notes"]] == [body["id"]]
+    assert result["more_history"] and len(result["history"]) == 20
+    assert result["history"][0]["changes"] == [
+        {"field": "شعبه", "before": "شعبه 19", "after": "شعبه 20"}
+    ]
+    older = client.post("/api/cases/lookup", headers=headers,
+                        json={**search, "history_offset": 20}).json()
+    assert not older["more_history"]
+    assert older["history"][0]["changes"][0]["before"] == "شعبه نمونه"
+    assert [note["id"] for note in Store(store.path, store.protector).case_workspace(number)["notes"]] == [body["id"]]
+
+    store.clear()
+    store.save("cases", [first], "new")
+    result = client.post("/api/cases/lookup", headers=headers, json=search).json()
+    assert result["notes"] == result["history"] == []
+
+
+def test_case_workspace_indexes_records_from_an_existing_database(tmp_path):
+    store = Store(tmp_path / "legacy.sqlite3", TestProtector())
+    record = sample_records()[0]
+    store.save("cases", [record], "first")
+    store.save("cases", [{**record, "fields": {"شعبه": "شعبه جدید"}}], "second")
+    with store.connection() as db:
+        db.execute("DROP TABLE case_record_index")
+        db.execute("DROP TABLE case_workspace_key")
+    upgraded = Store(store.path, store.protector).case_workspace(record["source_id"])
+    assert upgraded["records"][0]["fields"] == {"شعبه": "شعبه جدید"}
+    assert upgraded["history"][0]["changes"][0]["before"]
+
+
+def test_case_workspace_browser_search_history_and_note(local):
+    client, _, store, worker = local
+    worker.progress = Progress()
+    record = sample_records()[0]
+    store.save("cases", [record], "first")
+    store.save("cases", [{**record, "fields": {**record["fields"], "شعبه": "شعبه تازه"}}], "second")
+
+    def serve(route):
+        inbound = route.request
+        url = urlsplit(inbound.url)
+        path = url.path + (f"?{url.query}" if url.query else "")
+        response = client.request(inbound.method, path, content=inbound.post_data_buffer,
+                                  headers=inbound.headers)
+        route.fulfill(status=response.status_code, body=response.content,
+                      content_type=response.headers["content-type"])
+
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(channel="msedge", headless=True)
+        page = browser.new_page()
+        page.route("http://127.0.0.1:8765/**", serve)
+        page.goto("http://127.0.0.1:8765/")
+        expect(page.locator("#message")).to_contain_text("برنامه آماده است")
+        page.locator("#case-number").fill(record["source_id"])
+        page.locator("#case-search button").click()
+        expect(page.locator("#selected-case")).to_have_text(record["source_id"])
+        expect(page.locator("#case-subcases")).to_contain_text("ردیف فرعی 1")
+        page.locator("#case-history summary").click()
+        expect(page.locator("#case-history")).to_contain_text("شعبه نمونه")
+        expect(page.locator("#case-history")).to_contain_text("شعبه تازه")
+        page.locator("#case-note-text").fill("یادداشت <b>محلی</b>")
+        page.locator("#case-note-form button").click()
+        expect(page.locator("#case-notes")).to_contain_text("یادداشت <b>محلی</b>")
+        page.reload()
+        expect(page.locator("#message")).to_contain_text("برنامه آماده است")
+        page.locator("#records").get_by_role("button", name=record["source_id"]).click()
+        expect(page.locator("#case-notes")).to_contain_text("یادداشت <b>محلی</b>")
+        browser.close()
 
 
 @pytest.mark.parametrize('url', ['http://my.adliran.ir/', 'https://adliran.ir.evil.example/',

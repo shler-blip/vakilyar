@@ -3,9 +3,17 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
 from pathlib import Path
+import secrets
 import sqlite3
+
+from .extract import identifier
+
+
+CASE_KINDS = ("cases", "overview", "workflow", "subcases")
+HISTORY_PAGE_SIZE = 20
 
 
 def now() -> str:
@@ -37,7 +45,46 @@ class Store:
                     id TEXT PRIMARY KEY, finished_at TEXT NOT NULL,
                     status TEXT NOT NULL, payload BLOB NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS case_workspace_key (
+                    id INTEGER PRIMARY KEY CHECK (id = 1), payload BLOB NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS case_record_index (
+                    record_key TEXT PRIMARY KEY, case_ref BLOB NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS case_record_lookup ON case_record_index(case_ref);
+                CREATE INDEX IF NOT EXISTS history_record_lookup ON history(record_key, id);
+                CREATE TABLE IF NOT EXISTS case_notes (
+                    id TEXT PRIMARY KEY, case_ref BLOB NOT NULL,
+                    payload BLOB NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS case_note_lookup ON case_notes(case_ref);
             """)
+            db.execute("BEGIN IMMEDIATE")
+            key = db.execute("SELECT payload FROM case_workspace_key WHERE id=1").fetchone()
+            if key:
+                self.case_key = self.protector.decrypt(key["payload"])
+            else:
+                self.case_key = secrets.token_bytes(32)
+                db.execute("INSERT INTO case_workspace_key VALUES (1, ?)",
+                           (self.protector.encrypt(self.case_key),))
+                for row in db.execute(
+                    "SELECT payload FROM records WHERE kind IN (?, ?, ?, ?)", CASE_KINDS
+                ):
+                    self._index_case_record(db, self._decode(row["payload"]))
+
+    def _decode(self, payload):
+        return json.loads(self.protector.decrypt(payload))
+
+    def _case_ref(self, case_number):
+        return hmac.digest(self.case_key, case_number.encode(), "sha256")
+
+    def _index_case_record(self, db, record):
+        case_number = identifier(record.get("source_id", ""))
+        if case_number:
+            db.execute("INSERT OR REPLACE INTO case_record_index VALUES (?, ?)",
+                       (record["key"], self._case_ref(case_number)))
+        else:
+            db.execute("DELETE FROM case_record_index WHERE record_key=?", (record["key"],))
 
     @contextmanager
     def connection(self):
@@ -53,6 +100,7 @@ class Store:
         counts = {"total": len(records), "added": 0, "changed": 0, "unchanged": 0}
         stamp = now()
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             for record in records:
                 raw = json.dumps(record, ensure_ascii=False, sort_keys=True).encode()
                 digest = hashlib.sha256(raw).hexdigest()
@@ -72,9 +120,77 @@ class Store:
                     db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?)",
                                (record["key"], kind, payload, digest, stamp, stamp, stamp))
                     counts["added"] += 1
+                if kind in CASE_KINDS:
+                    self._index_case_record(db, record)
             db.execute("INSERT INTO runs(kind,captured_at,saved_at,total,added,changed,unchanged) VALUES (?,?,?,?,?,?,?)",
                        (kind, captured_at, stamp, counts["total"], counts["added"], counts["changed"], counts["unchanged"]))
         return counts
+
+    def case_workspace(self, case_number, *, history_offset=0):
+        case_ref = self._case_ref(case_number)
+        with self.connection() as db:
+            db.execute("BEGIN")
+            rows = db.execute("""
+                SELECT r.payload, r.last_seen FROM case_record_index i
+                JOIN records r ON r.key = i.record_key
+                WHERE i.case_ref = ? ORDER BY r.kind, r.key
+            """, (case_ref,)).fetchall()
+            if not rows:
+                return None
+            versions = db.execute("""
+                SELECT h.payload, h.replaced_at, COALESCE((
+                    SELECT next.payload FROM history next
+                    WHERE next.record_key = h.record_key AND next.id > h.id
+                    ORDER BY next.id LIMIT 1
+                ), r.payload) AS next_payload
+                FROM case_record_index i
+                JOIN records r ON r.key = i.record_key
+                JOIN history h ON h.record_key = i.record_key
+                WHERE i.case_ref = ? ORDER BY h.id DESC LIMIT ? OFFSET ?
+            """, (case_ref, HISTORY_PAGE_SIZE + 1, history_offset)).fetchall()
+            notes = db.execute("""
+                SELECT id, payload, created_at FROM case_notes
+                WHERE case_ref = ? ORDER BY created_at DESC, rowid DESC
+            """, (case_ref,)).fetchall()
+
+        history = []
+        for version in versions[:HISTORY_PAGE_SIZE]:
+            before = self._decode(version["payload"])
+            after = self._decode(version["next_payload"])
+            old_fields, new_fields = before["fields"], after["fields"]
+            changes = [
+                {"field": field, "before": old_fields.get(field), "after": new_fields.get(field)}
+                for field in sorted(old_fields.keys() | new_fields.keys())
+                if old_fields.get(field) != new_fields.get(field)
+            ]
+            history.append({"kind": before["kind"], "subcase": before["subcase"],
+                            "replaced_at": version["replaced_at"], "changes": changes})
+        records = [dict(self._decode(row["payload"]), last_seen=row["last_seen"]) for row in rows]
+        return {"case_number": case_number, "records": records, "history": history,
+                "history_offset": history_offset, "history_page_size": HISTORY_PAGE_SIZE,
+                "more_history": len(versions) > HISTORY_PAGE_SIZE,
+                "notes": [self._note(row) for row in notes]}
+
+    def _note(self, row):
+        return {"id": row["id"], "text": self.protector.decrypt(row["payload"]).decode(),
+                "created_at": row["created_at"]}
+
+    def add_case_note(self, case_number, note_id, text):
+        case_ref = self._case_ref(case_number)
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM case_record_index WHERE case_ref=?", (case_ref,)).fetchone():
+                return None
+            db.execute("""
+                INSERT INTO case_notes VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING
+            """, (note_id, case_ref, self.protector.encrypt(text.encode()), now()))
+            row = db.execute("SELECT * FROM case_notes WHERE id=?", (note_id,)).fetchone()
+            if row["case_ref"] != case_ref:
+                raise ValueError("Note ID already used")
+            note = self._note(row)
+            if note["text"] != text:
+                raise ValueError("Note ID already used")
+            return note
 
     def records(self, kind: str | None = None) -> list[dict]:
         query = "SELECT payload,last_seen,updated_at FROM records"
@@ -126,7 +242,7 @@ class Store:
     def clear(self):
         with self.connection() as db:
             db.execute("PRAGMA secure_delete=ON")
-            for table in ("records", "history", "runs", 'sync_reports'):
+            for table in ("records", "history", "runs", "sync_reports", "case_record_index", "case_notes"):
                 db.execute(f"DELETE FROM {table}")
         with self.connection() as db:
             db.execute("VACUUM")
