@@ -1,0 +1,40 @@
+# Local credentials and authenticated browser profiles
+.env
+.env.*
+!.env.example
+.auth/
+playwright/.auth/
+browser-profiles/
+storage-state*.json
+
+# Private case data and diagnostics
+private-data/
+downloads/
+backups/
+artifacts/
+traces/
+*.har
+*.log
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.key
+*.pem
+*.pfx
+*.p12
+session*.json
+local-settings*.json
+
+# Python and local tooling
+.venv/
+.venv.backup-*/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+node_modules/
+.browsers/
+.DS_Store
+Thumbs.db
