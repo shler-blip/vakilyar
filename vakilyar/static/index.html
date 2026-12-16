@@ -24,6 +24,8 @@
     <div id="case-result" hidden>
       <h3>پروندهٔ <bdi id="selected-case" dir="ltr"></bdi></h3>
       <button id="case-refresh" type="button">تازه‌کردن پرونده</button>
+      <h4>تازه‌ترین روندِ تاریخ‌دار</h4>
+      <div id="case-latest-workflow" class="table-wrap"></div>
       <h4>ردیف‌های فرعی و اطلاعات منبع</h4>
       <div id="case-subcases" class="case-list"></div>
       <h4>سابقهٔ تغییرات دریافت‌شده</h4>
@@ -41,6 +43,28 @@
         <p id="case-note-status" role="status"></p>
       </form>
     </div>
+  </section>
+
+  <section aria-labelledby="appointments-title">
+    <h2 id="appointments-title">مراکز قضایی و نوبت‌دهی</h2>
+    <form id="appointment-form" autocomplete="off">
+      <label for="appointment-province">استان محل جست‌وجو</label>
+      <input id="appointment-province" maxlength="60" required>
+      <label for="appointment-city">شهر محل جست‌وجو</label>
+      <input id="appointment-city" maxlength="60" required>
+      <label for="appointment-basis">مبنای مراجعه</label>
+      <select id="appointment-basis"><option value="case">شماره پرونده</option><option value="notice">شماره ابلاغیه</option><option value="unit">واحد قضایی</option></select>
+      <label for="appointment-reference">شماره یا نام واحد</label>
+      <input id="appointment-reference" maxlength="100" required>
+      <button type="submit">آماده‌کردن اطلاعات مراجعه</button>
+      <p id="appointment-summary" role="status"></p>
+    </form>
+    <ul>
+      <li><a href="https://adliran.ir/" target="_blank" rel="noopener noreferrer">جست‌وجوی واحدهای قضایی در عدل ایران</a> از بخش «سایر سامانه‌ها»، فهرست واحدها را باز کنید و استان و شهر را وارد کنید.</li>
+      <li><a href="https://adliran.ir/Turn/Index" target="_blank" rel="noopener noreferrer">درگاه نوبت‌دهی قضایی</a></li>
+      <li><a href="https://nobat.kdke.ir/" target="_blank" rel="noopener noreferrer">درگاه نوبت‌دهی دفاتر خدمات قضایی</a></li>
+    </ul>
+    <p>اطلاعات فرم فقط در همین صفحه می‌ماند. ورود، انتخاب مرکز و زمان و تأیید نهایی را در درگاه مربوط انجام دهید.</p>
   </section>
 
   <section>
@@ -61,7 +85,7 @@
       <p>هر دسته جدا جستجو و با تعداد اعلام‌شدهٔ منبع تطبیق داده می‌شود. بازهٔ پیش‌فرض از ۱۳۰۰ تا امروز است؛ آن را می‌توانید تغییر دهید.</p>
     </fieldset>
     <label for="notice-scope">فهرست ابلاغ‌ها</label>
-    <select id="notice-scope"><option value="viewed_only">فقط مشاهده‌شده‌ها</option><option value="all_lists">همهٔ فهرست‌های قابل تشخیص</option></select>
+    <select id="notice-scope"><option value="all_lists">مشاهده‌شده و مشاهده‌نشده</option><option value="viewed_only">فقط مشاهده‌شده‌ها</option></select>
     <p>ابتدا اتصال را آماده کنید؛ کد ملی، رمز شخصی و سپس رمز پیامکی در همین صفحه از شما خواسته می‌شود. هر سامانه ممکن است ورود یا رمز موقت جدا بخواهد.</p>
     <button id="start">اتصال و دریافت اطلاعات</button>
     <button id="cancel" disabled>لغو دریافت و قطع اتصال</button>
@@ -94,7 +118,10 @@
 
   <section aria-labelledby="progress-title">
     <h2 id="progress-title">پیشرفت دریافت</h2>
-    <progress id="progress" max="100" value="0"></progress>
+    <div class="progress-meter">
+      <progress id="progress" aria-label="پیشرفت دریافت" max="100" value="0"></progress>
+      <output id="progress-percent" for="progress" aria-label="درصد پیشرفت">—</output>
+    </div>
     <strong id="progress-label">هنوز شروع نشده است.</strong>
     <p id="job-message"></p>
     <p id="job-counts"></p>
@@ -116,6 +143,8 @@
     </select>
     <label for="category-filter">دستهٔ پرونده</label>
     <select id="category-filter"><option value="">همه</option><option value="current">جاری</option><option value="archived">مختومه</option><option value="unknown">هنوز دسته‌بندی نشده</option></select>
+    <label for="notice-status-filter">وضعیت رؤیت ابلاغ</label>
+    <select id="notice-status-filter"><option value="">همه</option><option value="viewed">مشاهده‌شده</option><option value="unviewed">مشاهده‌نشده</option><option value="unknown">نامشخص</option></select>
     <button id="load">تازه‌کردن نمایش اطلاعات ذخیره‌شده</button>
     <div id="records" class="table-wrap"></div>
     <button id="records-prev" disabled>صفحهٔ قبل</button><span id="records-page"></span><button id="records-next" disabled>صفحهٔ بعد</button>

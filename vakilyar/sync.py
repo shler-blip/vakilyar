@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit, urlencode, urlunsplit
 from playwright.sync_api import Error as PlaywrightError
 
 from .auth import AuthAdapter, AuthError, first_visible
-from .extract import normalize, identifier, parse_tables, redact_url_secrets
+from .extract import normalize, identifier, notice_status, parse_tables, redact_url_secrets
 from .session import BrowserProblem
 from .security import official_url
 from .storage import now
@@ -55,6 +55,7 @@ class SyncRunner:
         self.pending = None
         self.targets = {}
         self.notice_targets = {}
+        self.notice_records = {}
         self.options = {}
         self.pages_seen = 0
         self.active_case_scope = None
@@ -317,8 +318,11 @@ class SyncRunner:
             if not item.is_visible():
                 continue
             label = normalize(item.inner_text())
-            if (re.search(r"ابلاغیه.{0,15}(?:جدید|مشاهده شده|سابق|همه)|(?:همه|جدید).{0,10}ابلاغیه", label)
-                    and not re.search(r"حذف|ارسال|پرداخت|ثبت|انصراف", label) and len(label) < 100):
+            title = re.sub(r"\s*\(\d{1,4}\)$", "", label)
+            if (re.match(r"^(?:(?:فهرست|همه)\s+)?ابلاغ", title)
+                    and (notice_status(title) != "unknown" or re.search(r"سابق|همه", title))
+                    and not re.search(r"حذف|ارسال|پرداخت|ثبت|انصراف|\d", title)
+                    and len(label) < 100 and not item.evaluate("node => !!node.closest('tr,[role=row]')")):
                 if label not in labels:
                     labels.append(label)
         return labels[:10]
@@ -424,13 +428,19 @@ class SyncRunner:
         entry = page.url  # In-memory only; never persisted or included in status.
         views = self._list_controls(page, service)
         if service=='notifications' and self.options.get('notice_scope')=='viewed_only':
-            views=[view for view in views if 'مشاهده شده' in view and 'مشاهده نشده' not in view]
+            views=[view for view in views if notice_status(view) == 'viewed']
             if not views:
                 self.progress.issue(service,'فهرست ابلاغ‌های مشاهده‌شده قابل تشخیص نبود؛ ابلاغ تازه‌ای باز نشد.')
                 self.progress.service(service,status='failed')
                 return
+        verify_both = service == "notifications" and self.options.get("notice_scope") == "all_lists"
+        if verify_both:
+            explicit = [view for view in views if notice_status(view) != "unknown"]
+            if {notice_status(view) for view in explicit} == {"viewed", "unviewed"}:
+                views = explicit
         views = views or [None]
         seen_keys = set()
+        confirmed_statuses = set()
         page_count = 0
         complete = True
         for view in views:
@@ -464,6 +474,20 @@ class SyncRunner:
                     self.progress.issue(service, "فهرست خالی تأیید نشد و ردیفی تشخیص داده نشد؛ تنظیم ساختار صفحه لازم است.")
                     complete = False
                     break
+                if service == "notifications":
+                    status = notice_status(view or "")
+                    if status != "unknown":
+                        confirmed_statuses.add(status)
+                    for record in result["records"]:
+                        if record["notice_status"] == "unknown":
+                            record["notice_status"] = status
+                        known = record["notice_status"]
+                        if known != "unknown":
+                            confirmed_statuses.add(known)
+                        previous = self.notice_records.get(record["source_id"])
+                        if previous and known == "unknown":
+                            record["notice_status"] = previous["notice_status"]
+                        self.notice_records[record["source_id"]] = record
                 self._save(result)
                 seen_keys.update(record["key"] for record in result["records"])
                 page_count += 1
@@ -490,6 +514,9 @@ class SyncRunner:
                     self.progress.issue(service, "صفحهٔ بعد تغییر نکرد؛ دریافت ادامه متوقف شد.")
                     complete = False
                     break
+        if verify_both and confirmed_statuses != {"viewed", "unviewed"}:
+            self.progress.issue(service, "پوشش هر دو فهرست مشاهده‌شده و مشاهده‌نشده تأیید نشد.")
+            complete = False
         self.progress.service(service, status="list_complete" if complete else "partial", pages=page_count, records=len(seen_keys))
 
     def _next_control(self, page):
@@ -625,10 +652,10 @@ class SyncRunner:
                 self.targets.setdefault(key, target)
 
     def _notice_contents(self, completed):
+        missing = len(self.notice_records.keys() - self.notice_targets.keys())
+        if missing:
+            self.progress.issue("notifications", f"لینک متن {missing} ابلاغ شناسایی نشد؛ اطلاعات فهرست آن‌ها حفظ شد.")
         if not self.notice_targets:
-            count = self.progress.snapshot()["services"].get("notifications", {}).get("records", 0)
-            if count:
-                self.progress.issue("notifications", "لینک متن ابلاغ تشخیص داده نشد؛ فقط فهرست دریافت شد.")
             return
         for source_id, target in self.notice_targets.items():
             self.progress.check()
@@ -648,6 +675,7 @@ class SyncRunner:
                     continue
                 record = {"key": hashlib.sha256(f"notification_text:{source_id}".encode()).hexdigest(),
                           "kind": "notification_text", "source_id": source_id, "subcase": "",
+                          "case_number": self.notice_records.get(source_id, {}).get("case_number"),
                           "fields": {"متن ابلاغ": text[:80000]}, "dates": []}
                 records = redact_url_secrets([record], [page.url])
                 self._save({"kind": "notification_text", "records": records, "captured_at": now()})

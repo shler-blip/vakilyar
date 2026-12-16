@@ -349,8 +349,11 @@ def create_app(*, store=None, browser=None, port: int = 8765) -> FastAPI:
     @app.get("/api/records")
     async def records(kind: Literal["cases", "notifications", "overview", "workflow", "subcases", "notification_text"] | None = None,
                       category: Literal['current','archived','unknown'] | None=None,
+                      notice_status: Literal["viewed", "unviewed", "unknown"] | None = None,
                       offset: int=Query(default=0,ge=0),limit: int=Query(default=200,ge=1,le=500)):
-        return app.state.store.record_page(kind,category,offset=offset,limit=limit)
+        if notice_status and kind is None:
+            kind = "notifications"
+        return app.state.store.record_page(kind,category,notice_status=notice_status,offset=offset,limit=limit)
 
     @app.post("/api/cases/lookup")
     def lookup_case(body: CaseLookupRequest):

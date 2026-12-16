@@ -70,6 +70,7 @@ def test_entire_ui_login_otp_progress_flow_without_an_external_window():
         page.locator('#otp').fill('123456')
         page.locator('#otp-form button[type="submit"]').click()
         expect(page.locator('#progress')).to_have_attribute('value', '100', timeout=8000)
+        expect(page.locator('#progress-percent')).to_have_text('۱۰۰٪')
         expect(page.locator('#otp')).to_have_value('')
         expect(page.locator('#progress-label')).to_contain_text('پایان دریافت')
         assert len(context.pages) == 1

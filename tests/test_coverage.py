@@ -168,6 +168,19 @@ def test_viewed_only_notice_scope_excludes_unseen_even_when_reading_text(connect
     assert {record['source_id'] for record in store.records('notification_text')}=={'140500000000002'}
 
 
+def test_both_notice_lists_keep_read_status_and_case_number_without_opening_text(connected):
+    _, runner, progress, store, observed = connected
+    login(runner, progress, {**OPTIONS, "include_details": False,
+                            "include_notice_text": False, "notice_scope": "all_lists"})
+    assert observed["notice_views"] == 0
+    assert progress.snapshot()["percent"] == 100
+    for status in ("viewed", "unviewed"):
+        page = store.record_page("notifications", notice_status=status)
+        assert page["total"] == 1
+        assert page["records"][0]["case_number"] == "140500000000000001"
+    assert not store.records("notification_text")
+
+
 def test_scope_validation_defaults_and_persian_dates():
     request=SyncRequest(case_from_date='۱۳۸۰/۱/۱',case_to_date='۱۴۰۵/۹/۲۰')
     assert request.case_categories==['current','archived'] and request.notice_scope=='viewed_only'

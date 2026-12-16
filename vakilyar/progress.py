@@ -117,7 +117,7 @@ class Progress:
 
     def units(self, processed, total):
         self.update(processed=processed, total=total,
-                    percent=int(100 * processed / total) if total else None)
+                    percent=min(99, int(100 * processed / total)) if total else None)
 
     def challenge(self, stage, *, service, image=None, message=None):
         with self.lock:

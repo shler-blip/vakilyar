@@ -7,6 +7,7 @@ const states = {idle: 'آماده', preparing: 'آماده‌سازی', awaiting
 const serviceStates = {pending: 'در انتظار', discovering: 'در حال شناسایی', list_complete: 'فهرست شناسایی‌شده دریافت شد', partial: 'دریافت ناقص', failed: 'ناموفق', cancelled: 'متوقف‌شده'};
 const number = value => Number(value || 0).toLocaleString('fa-IR');
 const categoryLabels = {current:'جاری',archived:'مختومه',unknown:'نامشخص'};
+const noticeLabels = {viewed:'مشاهده‌شده', unviewed:'مشاهده‌نشده', unknown:'نامشخص'};
 const coverageStates = {pending:'در انتظار',running:'در حال دریافت',complete:'تطبیق کامل',partial:'ناقص',failed:'ناموفق',cancelled:'متوقف‌شده'};
 const timestamp = value => value ? new Date(value).toLocaleString('fa-IR', {timeZone: 'Asia/Tehran'}) : '—';
 let lastStatus = null;
@@ -83,6 +84,11 @@ function renderCaseNotes(notes) {
 }
 function renderCase(caseData) {
   $('selected-case').textContent = caseData.case_number;
+  const latest = caseData.latest_workflow || [];
+  $('case-latest-workflow').replaceChildren(latest.length
+    ? table(['تاریخ مبنا', 'ردیف فرعی', 'شماره ابلاغیه', 'شرح روند'],
+      latest.map(event => [event.date, event.subcase, event.notice_id, event.description]))
+    : 'روندی با تاریخ قابل تشخیص در داده‌های فعلی وجود ندارد.');
   const groups = new Map();
   for (const record of caseData.records) {
     const subcase = record.subcase || '';
@@ -98,6 +104,10 @@ function renderCase(caseData) {
       source.className = 'case-source';
       source.open = record.kind === 'cases';
       source.append(fieldList(record.fields));
+      if (record.workflow_events?.length) {
+        source.append(table(['ردیف روند', 'شماره ابلاغیه', 'تاریخ ابلاغ', 'تاریخ روند', 'شرح روند'],
+          record.workflow_events.map(event => [event.row, event.notice_id, event.notice_date, event.event_date, event.description])));
+      }
       group.append(source);
     }
     return group;
@@ -140,14 +150,13 @@ async function lookupCase(caseNumber, offset = 0) {
     caseStatus('case-status', error.message, true);
   }
 }
-function caseLink(record) {
-  if (record.kind !== 'cases') return record.source_id;
+function caseLink(caseNumber) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dir = 'ltr';
-  button.textContent = record.source_id;
+  button.textContent = caseNumber;
   button.addEventListener('click', () => {
-    $('case-number').value = record.source_id;
+    $('case-number').value = caseNumber;
     $('case-number').focus();
     $('case-search').requestSubmit();
   });
@@ -155,10 +164,14 @@ function caseLink(record) {
 }
 function recordTable(records) {
   if (!records.length) { $('records').textContent = 'هنوز داده‌ای برای نمایش وجود ندارد.'; return; }
-  $('records').replaceChildren(table(['نوع', 'دسته در منبع', 'شماره در منبع', 'ردیف فرعی', 'اطلاعات', 'تاریخ‌های یافت‌شده', 'آخرین دریافت'], records.map(record => {
+  $('records').replaceChildren(table(['نوع', 'دسته یا وضعیت رؤیت', 'شناسه در منبع', 'شماره پرونده', 'ردیف فرعی', 'اطلاعات', 'تاریخ‌های یافت‌شده', 'آخرین دریافت'], records.map(record => {
     const details = detailsWith('نمایش اطلاعات');
     details.append(fieldList(record.fields));
-    return [labels[record.kind],record.kind==='cases'?(record.case_categories||['unknown']).map(key=>categoryLabels[key]).join('، '):'—', caseLink(record), record.subcase || '—', details,
+    const isCase = record.kind === 'cases';
+    const status = isCase ? (record.case_categories || ['unknown']).map(key => categoryLabels[key]).join('، ')
+      : record.kind === 'notifications' ? noticeLabels[record.notice_status || 'unknown'] : '—';
+    return [labels[record.kind], status, isCase ? caseLink(record.source_id) : record.source_id,
+      record.case_number ? caseLink(record.case_number) : (isCase ? record.source_id : '—'), record.subcase || '—', details,
       (record.dates || []).map(d => `${d.label}: ${d.value} (بررسی شود)`).join('؛ ') || '—', timestamp(record.last_seen)];
   })));
 }
@@ -167,6 +180,7 @@ async function loadRecords() {
   const params = new URLSearchParams({offset:String(recordsOffset),limit:String(recordsLimit)});
   if(kind)params.set('kind',kind);
   if($('category-filter').value)params.set('category',$('category-filter').value);
+  if($('notice-status-filter').value)params.set('notice_status',$('notice-status-filter').value);
   const result = await request('/api/records?' + params.toString());
   recordTable(result.records);
   const total=result.total??result.records.length;
@@ -214,10 +228,12 @@ async function render(job) {
   $('job-counts').textContent = `صفحات دریافت‌شده: ${number(job.pages)}؛ کارهای پردازش‌شده: ${number(job.processed)} از ${number(job.total)}؛ ذخیرهٔ جدید: ${number(job.added)}؛ تغییریافته: ${number(job.changed)}؛ بدون تغییر: ${number(job.unchanged)}.`;
   if (job.percent === null) {
     if (active) $('progress').removeAttribute('value'); else $('progress').value = 0;
+    $('progress-percent').textContent = '—';
     $('progress-label').textContent = active ? `${states[job.status]}؛ تعداد کل هنوز مشخص نیست.` : states[job.status];
   } else {
     $('progress').value = job.percent;
-    $('progress-label').textContent = `${number(job.percent)}٪ کارهای شناسایی‌شده بررسی شده — ${states[job.status]}`;
+    $('progress-percent').textContent = `${number(job.percent)}٪`;
+    $('progress-label').textContent = states[job.status];
   }
   $('services').replaceChildren(table(['سامانه', 'وضعیت فهرست', 'صفحه', 'رکورد یکتا'], Object.entries(job.services).map(([service, state]) => [labels[service], serviceStates[state.status] || state.status, number(state.pages), number(state.records)])));
   $('coverage').replaceChildren(table(['دسته','از تاریخ','تا تاریخ','تعداد اعلام‌شدهٔ منبع','دریافت‌شده','صفحه','پوشش'],(job.coverage||[]).map(scope=>[
@@ -328,9 +344,20 @@ $('case-note-form').addEventListener('submit', event => {
     }
   });
 });
+$('appointment-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const province = $('appointment-province').value.trim();
+  const city = $('appointment-city').value.trim();
+  const selected = $('appointment-basis').selectedOptions[0].textContent;
+  const reference = $('appointment-reference').value.trim();
+  $('appointment-summary').textContent = province && city && reference
+    ? `${province}، ${city} — ${selected} ${reference}`
+    : 'استان، شهر و شماره یا نام واحد را وارد کنید.';
+});
 $('load').addEventListener('click', () => act(async () => { await loadSummary(); await loadRecords(); message('نمایش داده‌های ذخیره‌شده تازه شد.'); }));
-$('filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('filter').value!=='cases')$('category-filter').value='';await loadRecords();}));
-$('category-filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('category-filter').value)$('filter').value='cases';await loadRecords();}));
+$('filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('filter').value!=='cases')$('category-filter').value='';if($('filter').value!=='notifications')$('notice-status-filter').value='';await loadRecords();}));
+$('category-filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('category-filter').value){$('filter').value='cases';$('notice-status-filter').value='';}await loadRecords();}));
+$('notice-status-filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('notice-status-filter').value){$('filter').value='notifications';$('category-filter').value='';}await loadRecords();}));
 $('records-prev').addEventListener('click',()=>act(async()=>{recordsOffset=Math.max(0,recordsOffset-recordsLimit);await loadRecords();}));
 $('records-next').addEventListener('click',()=>act(async()=>{recordsOffset+=recordsLimit;await loadRecords();}));
 $('source-cases').addEventListener('change',()=>{$('case-scope').disabled=!$('source-cases').checked;});
@@ -340,7 +367,7 @@ $('clear').addEventListener('click', () => act(async () => {
   activeCase = pendingNote = null;
   $('case-result').hidden = true;
   $('case-number').value = $('case-note-text').value = '';
-  for (const id of ['selected-case', 'case-subcases', 'case-history', 'case-notes']) $(id).replaceChildren();
+  for (const id of ['selected-case', 'case-subcases', 'case-history', 'case-notes', 'case-latest-workflow']) $(id).replaceChildren();
   caseStatus('case-status', '');
   caseStatus('case-note-status', '');
   await loadSummary(); await loadRecords(); message('داده‌های محلی پاک شدند.');

@@ -138,6 +138,24 @@ def test_case_workspace_indexes_records_from_an_existing_database(tmp_path):
     assert upgraded["history"][0]["changes"][0]["before"]
 
 
+def test_structured_workflow_and_latest_case_event(tmp_path):
+    source = "140500000000000001"
+    url = f"https://resultcase.adliran.ir/ResultCase/Details?caseNo={source}&subNo=2"
+    data = {"lines": ["روند پرونده"], "tables": [{
+        "headers": ["ردیف", "شماره ابلاغیه", "تاریخ ابلاغ", "شرح روند"],
+        "rows": [["۱", "۱۴۰۵۰۰۰۰۰۰۰۰۰۰۱", "۱۴۰۵/۰۹/۰۱", "ثبت وقت"],
+                 ["۲", "۱۴۰۵۰۰۰۰۰۰۰۰۰۰۲", "۱۴۰۵/۹/۱۰", "ابلاغ نظریه"]],
+    }]}
+    record = parse_detail(data, "workflow", url)[0]
+    assert record["workflow_events"][1]["notice_id"] == "140500000000002"
+    store = Store(tmp_path / "workflow.sqlite3", TestProtector())
+    store.save("workflow", [record], "first")
+    latest = store.case_workspace(source)["latest_workflow"]
+    assert [(event["date"], event["subcase"], event["description"]) for event in latest] == [
+        ("1405/09/10", "2", "ابلاغ نظریه")
+    ]
+
+
 def test_case_workspace_browser_search_history_and_note(local):
     client, _, store, worker = local
     worker.progress = Progress()

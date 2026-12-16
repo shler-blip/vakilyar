@@ -26,3 +26,7 @@ dl { margin: 4px; } dt { font-weight: bold; } dd { margin: 0 12px 8px; white-spa
 #case-note-text { box-sizing: border-box; display: block; width: min(100%, 42rem); font: inherit; margin: 5px 0; padding: 6px; resize: vertical; }
 #case-notes p, #case-history td { white-space: pre-wrap; overflow-wrap: anywhere; }
 #case-notes article { border-inline-start: 2px solid #bbb; padding-inline-start: 10px; margin-block: 10px; }
+.progress-meter { display: flex; align-items: center; gap: .75rem; max-width: 40rem; }
+.progress-meter progress { flex: 1; margin: 0; min-width: 0; }
+.progress-meter output { font-weight: bold; min-width: 3.5em; text-align: center; }
+#appointment-summary { overflow-wrap: anywhere; }

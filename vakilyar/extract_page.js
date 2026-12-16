@@ -62,14 +62,17 @@
       let description=text(card);
       if(password)description=description.split(password).join('[حذف مقدار محرمانه]');
       description=description.replace(/(?:کد\s*ملی|شماره\s*ملی|تلفن|موبایل|رمز\s*پرونده)\s*[:：]?\s*\S+/g,'[حذف اطلاعات ورود]');
-      rows.push([number,sub,String(item.UnitName??''),description]);
+      const row = description.match(/(?:ردیف\s*پرونده|شماره\s*ردیف)\s*[:：]?\s*([0-9۰-۹٠-٩]+)/u)?.[1] ??
+        (/ردیف\s*پرونده/.test(description) ? String(item.RowNumber ?? '') : '');
+      const archive = description.match(/شماره\s*بایگانی(?:\s*شعبه)?\s*[:：]?\s*([0-9۰-۹٠-٩/\-]+)/u)?.[1] ?? '';
+      rows.push([number,row,sub,archive,String(item.UnitName??''),description]);
       if(password) {
         const url=new URL('/ResultCase/CaseListWithPasswordByCaseNo',location.origin);
         url.searchParams.set('caseNo',number);url.searchParams.set('subNo',sub);url.searchParams.set('casePNo',password);
         caseTargets.push(url.href);
       }
     }
-    append(['شماره پرونده','ردیف فرعی','شعبه','اطلاعات فهرست'],rows);
+    append(['شماره پرونده','ردیف پرونده','ردیف فرعی','شماره بایگانی','شعبه','اطلاعات فهرست'],rows);
     if(cards.length>500)limited=true;
   }
   if (!includeDetails) return {login: false, tables, lines: [], limited, caseTargets};

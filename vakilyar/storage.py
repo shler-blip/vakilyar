@@ -9,11 +9,26 @@ from pathlib import Path
 import secrets
 import sqlite3
 
-from .extract import identifier
+from .extract import identifier, notice_case_number
+from .scope import jalali_date
 
 
 CASE_KINDS = ("cases", "overview", "workflow", "subcases")
 HISTORY_PAGE_SIZE = 20
+
+
+def latest_workflow(records):
+    dated = []
+    for record in records:
+        for event in record.get("workflow_events", []):
+            try:
+                source_date = event.get("event_date") or event.get("notice_date") or ""
+                date = jalali_date(source_date.replace(".", "/"))
+            except ValueError:
+                continue
+            dated.append({"date": date, "subcase": record["subcase"], **event})
+    latest = max((event["date"] for event in dated), default=None)
+    return [event for event in dated if event["date"] == latest]
 
 
 def now() -> str:
@@ -169,6 +184,7 @@ class Store:
         return {"case_number": case_number, "records": records, "history": history,
                 "history_offset": history_offset, "history_page_size": HISTORY_PAGE_SIZE,
                 "more_history": len(versions) > HISTORY_PAGE_SIZE,
+                "latest_workflow": latest_workflow(records),
                 "notes": [self._note(row) for row in notes]}
 
     def _note(self, row):
@@ -221,7 +237,7 @@ class Store:
             db.execute('INSERT OR REPLACE INTO sync_reports VALUES (?,?,?,?)',
                        (state['id'],state.get('finished_at') or now(),state['status'],payload))
 
-    def record_page(self, kind=None, category=None, *, offset=0, limit=200):
+    def record_page(self, kind=None, category=None, *, notice_status=None, offset=0, limit=200):
         query='SELECT payload,last_seen,updated_at FROM records'
         args=()
         if kind:
@@ -229,15 +245,25 @@ class Store:
             args=(kind,)
         query+=' ORDER BY last_seen DESC,key'
         with self.connection() as db:
-            if category:
+            if category or notice_status:
                 rows=db.execute(query,args).fetchall()
-                records=[dict(json.loads(self.protector.decrypt(row['payload'])),last_seen=row['last_seen'],updated_at=row['updated_at']) for row in rows]
-                records=[row for row in records if category in (row.get('case_categories') or ['unknown'])]
+                records=[self._page_record(row) for row in rows]
+                if category:
+                    records=[row for row in records if category in (row.get('case_categories') or ['unknown'])]
+                if notice_status:
+                    records=[row for row in records if row["kind"] == "notifications"
+                             and notice_status == row.get("notice_status", "unknown")]
                 return {'records':records[offset:offset+limit],'total':len(records),'offset':offset,'limit':limit}
             total=db.execute('SELECT count(*) FROM records'+(' WHERE kind=?' if kind else ''),args).fetchone()[0]
             rows=db.execute(query+' LIMIT ? OFFSET ?',args+(limit,offset)).fetchall()
-        records=[dict(json.loads(self.protector.decrypt(row['payload'])),last_seen=row['last_seen'],updated_at=row['updated_at']) for row in rows]
+        records=[self._page_record(row) for row in rows]
         return {'records':records,'total':total,'offset':offset,'limit':limit}
+
+    def _page_record(self, row):
+        record = self._decode(row["payload"])
+        if record["kind"] == "notifications" and "case_number" not in record:
+            record["case_number"] = notice_case_number(record["fields"])
+        return dict(record, last_seen=row["last_seen"], updated_at=row["updated_at"])
 
     def clear(self):
         with self.connection() as db:

@@ -145,7 +145,7 @@ class BrowserSession:
             case_targets.extend(data.get("caseTargets", []))
             limited |= data["limited"]
         if kind in {"overview", "workflow", "subcases"}:
-            records = parse_detail({"lines": lines}, kind, page.url)
+            records = parse_detail({"lines": lines, "tables": tables}, kind, page.url)
             stats = {"tables": len(tables), "skipped_rows": 0}
         else:
             records, stats = parse_tables(tables, kind)

@@ -21,6 +21,24 @@ def identifier(value: str) -> str | None:
     return text if re.fullmatch(r"\d{6,22}", text) else None
 
 
+def notice_status(value):
+    label = re.sub(r"\s*\(\d{1,4}\)$", "", normalize(value))
+    if re.search(r"مشاهده\s*نشده|خوانده\s*نشده|رویت\s*نشده|رؤیت\s*نشده|(?:^|\s)جدید(?:$|\s)", label):
+        return "unviewed"
+    if re.search(r"مشاهده\s*شده|خوانده\s*شده|رویت\s*شده|رؤیت\s*شده", label):
+        return "viewed"
+    return "unknown"
+
+
+def notice_case_number(fields):
+    for label, value in fields.items():
+        if re.fullmatch(r"(?:شماره|کلاسه)\s*پرونده|کلاسه", label):
+            number = identifier(value)
+            if number:
+                return number
+    return None
+
+
 def parse_tables(tables: list[dict], kind: str) -> tuple[list[dict], dict]:
     """Conservative extraction: keep only records with a labelled source ID."""
     records: dict[str, dict] = {}
@@ -67,10 +85,56 @@ def parse_tables(tables: list[dict], kind: str) -> tuple[list[dict], dict]:
                 "key": record_key, "kind": kind, "source_id": source_id,
                 "subcase": subcase, "fields": fields, "dates": dates,
             }
+            if kind == "notifications":
+                records[record_key]["case_number"] = notice_case_number(fields)
+                status = next((notice_status(value) for label, value in fields.items()
+                               if re.fullmatch(r"وضعیت(?:\s*(?:مشاهده|ابلاغ|رؤیت|رویت))?", label)
+                               and notice_status(value) != "unknown"), "unknown")
+                records[record_key]["notice_status"] = status
     return list(records.values()), {"skipped_rows": skipped, "tables": len(tables)}
 
 
 DETAIL_LABELS = {"overview": "خلاصه پرونده", "workflow": "روند کار پرونده", "subcases": "ردیف‌های فرعی"}
+
+
+def parse_workflow(tables, lines):
+    events = []
+    for table in tables:
+        headers = [normalize(label) for label in table["headers"]]
+        columns = {}
+        for index, label in enumerate(headers):
+            if re.fullmatch(r"ردیف(?:\s*(?:روند|رویداد))?|شماره\s*ردیف", label):
+                columns["row"] = index
+            elif re.fullmatch(r"شماره\s*ابلاغ(?:یه)?|شناسه\s*ابلاغ(?:یه)?", label):
+                columns["notice_id"] = index
+            elif re.fullmatch(r"تاریخ\s*ابلاغ(?:یه)?", label):
+                columns["notice_date"] = index
+            elif re.fullmatch(r"تاریخ\s*(?:روند|رویداد|اقدام)", label):
+                columns["event_date"] = index
+            elif re.fullmatch(r"(?:شرح|توضیح(?:ات)?)(?:\s*روند(?:\s*کار)?|\s*اقدام)?|روند\s*کار", label):
+                columns["description"] = index
+        if "description" not in columns or not columns.keys() & {"notice_id", "notice_date", "event_date"}:
+            continue
+        for row in table["rows"]:
+            if len(row) != len(headers):
+                continue
+            event = {key: normalize(row[index]) for key, index in columns.items()}
+            if event["description"] and not SENSITIVE.search(event["description"]) and event not in events:
+                events.append(event)
+    if events:
+        return events
+    # Some layouts render numbered blocks instead of a table. Require a
+    # numbered block and explicitly labelled values before structuring it.
+    blocks = re.split(r"(?m)^(?:شماره\s*)?ردیف(?:\s*روند)?\s*[:：]?\s*(\d{1,5})(?!\d)", "\n".join(lines))
+    for row, body in zip(blocks[1::2], blocks[2::2]):
+        notice = re.search(r"(?:شماره|شناسه)\s*ابلاغ(?:یه)?\s*[:：]?\s*(\d{6,22})(?!\d)", body)
+        date = re.search(r"تاریخ\s*ابلاغ(?:یه)?\s*[:：]?\s*(1[34]\d{2}[/.-]\d{1,2}[/.-]\d{1,2})", body)
+        description = re.search(r"(?:شرح|توضیح(?:ات)?)(?:\s*روند)?\s*[:：]\s*(.+)", body)
+        if description and (notice or date):
+            events.append({"row": row, "notice_id": notice[1] if notice else "",
+                           "notice_date": date[1] if date else "",
+                           "description": description[1]})
+    return events
 
 
 def parse_detail(data: dict, kind: str, url: str) -> list[dict]:
@@ -99,12 +163,15 @@ def parse_detail(data: dict, kind: str, url: str) -> list[dict]:
     identity = f"{kind}:{source_id}:{subcase}"
     dates = [{"label": "متن بخش؛ نیازمند تطبیق", "value": f"{int(y):04}/{int(m):02}/{int(d):02}", "status": "needs_review"}
              for y, m, d in DATE.findall(text) if not (int(m) > 6 and int(d) == 31)]
-    return [{
+    record = {
         "key": hashlib.sha256(identity.encode()).hexdigest(), "kind": kind,
         "source_id": source_id, "subcase": subcase,
         "fields": {"بخش انتخابی کاربر": DETAIL_LABELS[kind], "متن قابل مشاهده": text},
         "dates": dates,
-    }]
+    }
+    if kind == "workflow":
+        record["workflow_events"] = parse_workflow(data.get("tables", []), clean)
+    return [record]
 
 
 def redact_url_secrets(records: list[dict], urls: list[str]) -> list[dict]:
@@ -125,4 +192,6 @@ def redact_url_secrets(records: list[dict], urls: list[str]) -> list[dict]:
             return {key: redact(item) for key, item in value.items()}
         return value
     # Identifiers are derived from labelled case/notification fields, not passwords.
-    return [{**record, "fields": redact(record["fields"])} for record in records]
+    return [{**record, "fields": redact(record["fields"]),
+             **({"workflow_events": redact(record["workflow_events"])} if "workflow_events" in record else {})}
+            for record in records]
