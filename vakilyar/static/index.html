@@ -51,19 +51,31 @@
       <label for="appointment-basis">مبنای مراجعه</label>
       <select id="appointment-basis"><option value="unit">واحد قضایی</option><option value="case">شماره پرونده</option><option value="notice">شماره ابلاغیه</option></select>
       <div id="appointment-unit-fields">
-        <label for="appointment-area">حوزهٔ درج‌شده در پرونده</label>
-        <select id="appointment-area" disabled><option value="">همهٔ حوزه‌ها</option></select>
+        <label for="appointment-province">استان</label>
+        <select id="appointment-province" disabled><option value="">استان را انتخاب کنید</option></select>
+        <label for="appointment-city">شهر</label>
+        <select id="appointment-city" disabled><option value="">شهر را انتخاب کنید</option></select>
         <label for="appointment-unit">واحد قضایی</label>
-        <select id="appointment-unit" required disabled aria-describedby="appointment-unit-status"><option value="">در حال بارگیری…</option></select>
-        <p id="appointment-unit-status" role="status">فهرست از واحدهای قضاییِ پرونده‌های ذخیره‌شده پر می‌شود.</p>
+        <select id="appointment-unit" required disabled aria-describedby="appointment-status"><option value="">واحد قضایی را انتخاب کنید</option></select>
       </div>
       <div id="appointment-reference-field" hidden>
         <label id="appointment-reference-label" for="appointment-reference">شماره پرونده</label>
-        <input id="appointment-reference" maxlength="22" inputmode="numeric" dir="ltr" required disabled>
+        <select id="appointment-reference" dir="ltr" required disabled aria-describedby="appointment-status"><option value="">شماره را انتخاب کنید</option></select>
       </div>
+      <p id="appointment-status" role="status"></p>
       <button id="appointment-submit" type="submit" disabled>آماده‌کردن اطلاعات مراجعه</button>
       <p id="appointment-summary" role="status"></p>
     </form>
+    <details id="court-directory-import">
+      <summary>وارد کردن فهرست واحدهای قضایی</summary>
+      <form id="court-directory-form">
+        <p>فایل CSV با ستون‌های <bdi dir="ltr">province,city,unit</bdi> و کدگذاری UTF-8 را وارد کنید.</p>
+        <label for="court-directory-file">فایل فهرست واحدها</label>
+        <input id="court-directory-file" type="file" accept=".csv,text/csv" required>
+        <button id="court-directory-submit" type="submit">افزودن واحدها به فهرست</button>
+        <p id="court-directory-status" role="status"></p>
+      </form>
+    </details>
     <ul>
       <li><a href="https://adliran.ir/Turn/Index" target="_blank" rel="noopener noreferrer">درگاه نوبت‌دهی قضایی</a></li>
       <li><a href="https://nobat.kdke.ir/" target="_blank" rel="noopener noreferrer">درگاه نوبت‌دهی دفاتر خدمات قضایی</a></li>

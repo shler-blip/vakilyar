@@ -198,6 +198,9 @@ def test_case_workspace_browser_search_history_and_note(local):
         {**record, "key": "different-branch", "source_id": "140500000000000033",
          "fields": {"شعبه": "شعبه دوم شهرستان دیگر"}},
     ], "second")
+    notice_number = "140500000000000044"
+    store.save("notifications", [{"key": "sample-notice", "kind": "notifications",
+                                  "source_id": notice_number, "fields": {}, "subcase": "", "dates": []}], "second")
 
     def serve(route):
         inbound = route.request
@@ -214,16 +217,31 @@ def test_case_workspace_browser_search_history_and_note(local):
         page.route("http://127.0.0.1:8765/**", serve)
         page.goto("http://127.0.0.1:8765/")
         expect(page.locator("#message")).to_contain_text("برنامه آماده است")
+        page.locator("#appointment-province").select_option(label="تهران")
+        page.locator("#appointment-city").select_option(label="تهران")
+        expect(page.locator("#appointment-status")).to_contain_text("هنوز وارد نشده")
+        page.locator("#court-directory-import summary").click()
+        csv = "province,city,unit\nتهران,تهران,دادگاه ساختگی اول\nتهران,تهران,دادگاه ساختگی دوم\nتهران,پاکدشت,دادگاه ساختگی پاکدشت\n"
+        page.locator("#court-directory-file").set_input_files({
+            "name": "synthetic.csv", "mimeType": "text/csv", "buffer": csv.encode()
+        })
+        page.locator("#court-directory-submit").click()
+        expect(page.locator("#court-directory-status")).to_contain_text("۳ واحد جدید")
         expect(page.locator("#appointment-unit option")).to_have_count(3)
-        page.locator("#appointment-area").select_option(label="شهرستان نمونه")
+        page.locator("#appointment-unit").select_option(label="دادگاه ساختگی اول")
+        page.locator("#appointment-submit").click()
+        expect(page.locator("#appointment-summary")).to_contain_text("دادگاه ساختگی اول")
+        page.locator("#appointment-city").select_option(label="پاکدشت")
         expect(page.locator("#appointment-unit option")).to_have_count(2)
-        page.locator("#appointment-unit").select_option(label="شعبه تازه شهرستان نمونه")
+        expect(page.locator("#appointment-unit option").last).to_have_text("دادگاه ساختگی پاکدشت")
+        page.locator("#appointment-basis").select_option("case")
+        page.locator("#appointment-reference").select_option(record["source_id"])
         page.locator("#appointment-submit").click()
-        expect(page.locator("#appointment-summary")).to_contain_text("شعبه تازه شهرستان نمونه")
+        expect(page.locator("#appointment-summary")).to_have_text(record["source_id"])
         page.locator("#appointment-basis").select_option("notice")
-        page.locator("#appointment-reference").fill("۱۴۰۵۰۰۰۰۰۰۰۰۰۰۱")
+        page.locator("#appointment-reference").select_option(notice_number)
         page.locator("#appointment-submit").click()
-        expect(page.locator("#appointment-summary")).to_have_text("شماره ابلاغیه ۱۴۰۵۰۰۰۰۰۰۰۰۰۰۱")
+        expect(page.locator("#appointment-summary")).to_have_text(notice_number)
         assert page.url == "http://127.0.0.1:8765/"
         page.locator("#case-number").fill(record["source_id"])
         page.locator("#case-search button").click()
@@ -237,6 +255,9 @@ def test_case_workspace_browser_search_history_and_note(local):
         expect(page.locator("#case-notes")).to_contain_text("یادداشت <b>محلی</b>")
         page.reload()
         expect(page.locator("#message")).to_contain_text("برنامه آماده است")
+        page.locator("#appointment-province").select_option(label="تهران")
+        page.locator("#appointment-city").select_option(label="تهران")
+        expect(page.locator("#appointment-unit option")).to_have_count(3)
         page.locator("#records").get_by_role("button", name=record["source_id"]).click()
         expect(page.locator("#case-notes")).to_contain_text("یادداشت <b>محلی</b>")
         browser.close()

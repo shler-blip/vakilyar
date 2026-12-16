@@ -19,8 +19,12 @@ let recordsOffset = 0;
 const recordsLimit = 200;
 let activeCase = null;
 let pendingNote = null;
-let appointmentUnits = [];
-let appointmentLoadVersion = 0;
+let appointmentProvinces = [];
+let appointmentNumbers = {cases: [], notifications: []};
+let appointmentUnitMessage = '';
+let appointmentReferenceError = false;
+let appointmentUnitsVersion = 0;
+let appointmentReferencesVersion = 0;
 const unitOrder = new Intl.Collator('fa', {numeric: true});
 
 function message(text, error = false) { $('message').textContent = text; $('message').dataset.error = String(error); }
@@ -201,57 +205,86 @@ async function loadSummary() {
     (report.coverage||[]).map(scope=>`${categoryLabels[scope.category]||scope.category}: ${number(scope.received)} از ${scope.source_total===null?'نامشخص':number(scope.source_total)} (${coverageStates[scope.status]||scope.status})`).join('؛ ')||'گزارش دسته‌بندی ندارد',
     `${number(report.added)} / ${number(report.changed)} / ${number(report.unchanged)}`])));
 }
-function unitText(value) {
-  return String(value ?? '').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, ' ').trim();
-}
-function setUnitChoices() {
-  const field = $('appointment-unit');
+function appointmentOptions(field, placeholder, options) {
   const selected = field.value;
-  const area = $('appointment-area').value;
-  const options = appointmentUnits.filter(unit => !area || unit.area === area);
-  field.replaceChildren(new Option('واحد قضایی را انتخاب کنید', ''),
-    ...options.map(unit => new Option(unit.area && !unit.name.includes(unit.area)
-      ? `${unit.name} — ${unit.area}` : unit.name, unit.key)));
-  if (options.some(unit => unit.key === selected)) field.value = selected;
-  field.disabled = !options.length;
-  $('appointment-submit').disabled = $('appointment-basis').value === 'unit' && !options.length;
+  field.replaceChildren(new Option(placeholder, ''), ...options.map(([value, name]) => new Option(name, value)));
+  if (options.some(([value]) => value === selected)) field.value = selected;
 }
-async function loadAppointmentUnits() {
-  const version = ++appointmentLoadVersion;
-  const units = new Map();
+function updateAppointmentControls() {
+  const basis = $('appointment-basis').value;
+  const byUnit = basis === 'unit';
+  const unit = $('appointment-unit');
+  const reference = $('appointment-reference');
+  const kind = basis === 'notice' ? 'notifications' : 'cases';
+  $('appointment-unit-fields').hidden = !byUnit;
+  $('appointment-reference-field').hidden = byUnit;
+  $('appointment-reference-label').textContent = basis === 'notice' ? 'شماره ابلاغیه' : 'شماره پرونده';
+  unit.disabled = !byUnit || unit.length <= 1;
+  reference.disabled = byUnit || reference.length <= 1;
+  $('appointment-submit').disabled = byUnit ? unit.disabled || !unit.value : reference.disabled || !reference.value;
+  $('appointment-status').textContent = byUnit ? appointmentUnitMessage
+    : appointmentReferenceError ? 'خواندن شماره‌های ذخیره‌شده انجام نشد.'
+    : appointmentNumbers[kind].length ? '' : 'هنوز شماره‌ای برای انتخاب ذخیره نشده است.';
+}
+function setAppointmentReferences() {
+  const basis = $('appointment-basis').value;
+  const kind = basis === 'notice' ? 'notifications' : 'cases';
+  appointmentOptions($('appointment-reference'), 'شماره را انتخاب کنید',
+    appointmentNumbers[kind].map(value => [value, value]));
+  updateAppointmentControls();
+}
+async function loadAppointmentReferences() {
+  const version = ++appointmentReferencesVersion;
   try {
-    let offset = 0;
-    while (true) {
-      const {records, total} = await request(`/api/records?kind=cases&limit=500&offset=${offset}`);
-      for (const {fields} of records) {
-        const name = unitText(fields['نام واحد قضایی'] || fields['واحد قضایی'] || fields['نام شعبه'] || fields['شعبه']);
-        if (!/\p{L}/u.test(name)) continue;
-        const place = unitText(fields['شهرستان'] || fields['شهر'] || fields['استان']);
-        const area = place || name.match(/(?:^|\s)((?:شهرستان|شهر|استان)\s+.+)$/u)?.[1] || '';
-        const key = JSON.stringify([name, area]);
-        units.set(key, {key, name, area});
-      }
-      offset += records.length;
-      if (!records.length || offset >= (total ?? offset)) break;
+    const numbers = await request('/api/appointment/references');
+    if (version === appointmentReferencesVersion) {
+      appointmentNumbers = numbers;
+      appointmentReferenceError = false;
+      setAppointmentReferences();
     }
-    if (version !== appointmentLoadVersion) return;
-    appointmentUnits = [...units.values()].sort((a, b) => unitOrder.compare(a.name, b.name));
-    const areaField = $('appointment-area');
-    const selectedArea = areaField.value;
-    const areas = [...new Set(appointmentUnits.map(unit => unit.area).filter(Boolean))].sort(unitOrder.compare);
-    areaField.replaceChildren(new Option('همهٔ حوزه‌ها', ''), ...areas.map(area => new Option(area, area)));
-    if (areas.includes(selectedArea)) areaField.value = selectedArea;
-    areaField.disabled = !areas.length;
-    setUnitChoices();
-    $('appointment-unit-status').textContent = appointmentUnits.length
-      ? 'واحدها از پرونده‌های ذخیره‌شده روی این دستگاه آمده‌اند.'
-      : 'هنوز واحدی در پرونده‌های ذخیره‌شده موجود نیست. پس از دریافت پرونده‌ها، این فهرست به‌روز می‌شود.';
   } catch {
-    if (version === appointmentLoadVersion) {
-      setUnitChoices();
-      $('appointment-unit-status').textContent = 'خواندن فهرست واحدها انجام نشد. نمایش اطلاعات ذخیره‌شده را تازه کنید.';
+    if (version === appointmentReferencesVersion) {
+      appointmentReferenceError = true;
+      updateAppointmentControls();
     }
   }
+}
+async function loadAppointmentLocations() {
+  appointmentUnitMessage = 'در حال بارگیری استان‌ها…';
+  updateAppointmentControls();
+  try {
+    const {provinces} = await request('/api/appointment/locations');
+    appointmentProvinces = provinces.sort((a, b) => unitOrder.compare(a.name, b.name));
+    appointmentOptions($('appointment-province'), 'استان را انتخاب کنید',
+      appointmentProvinces.map(province => [province.id, province.name]));
+    $('appointment-province').disabled = !provinces.length;
+    appointmentUnitMessage = '';
+  } catch {
+    appointmentUnitMessage = 'فهرست استان‌ها بارگیری نشد. صفحه را تازه کنید.';
+  }
+  updateAppointmentControls();
+}
+async function loadAppointmentUnits() {
+  const city = $('appointment-city').value;
+  const version = ++appointmentUnitsVersion;
+  const field = $('appointment-unit');
+  const selected = field.value;
+  appointmentOptions(field, 'واحد قضایی را انتخاب کنید', []);
+  appointmentUnitMessage = city ? 'در حال بارگیری واحدهای شهر…' : '';
+  updateAppointmentControls();
+  if (!city) return;
+  try {
+    const {units} = await request(`/api/appointment/units?city=${encodeURIComponent(city)}`);
+    if (version !== appointmentUnitsVersion) return;
+    appointmentOptions(field, 'واحد قضایی را انتخاب کنید', units.sort(unitOrder.compare).map(name => [name, name]));
+    if (units.includes(selected)) field.value = selected;
+    appointmentUnitMessage = units.length ? `${number(units.length)} واحد از فهرست واردشده`
+      : 'فهرست واحدهای این شهر هنوز وارد نشده است.';
+  } catch {
+    if (version !== appointmentUnitsVersion) return;
+    appointmentUnitMessage = 'خواندن فهرست واحدهای این شهر انجام نشد.';
+  }
+  updateAppointmentControls();
 }
 async function render(job) {
   const active = !terminal.has(job.status);
@@ -312,7 +345,7 @@ async function render(job) {
     recordsOffset = 0;
     await loadSummary();
     await loadRecords();
-    if (terminal.has(job.status) && Object.hasOwn(job.services, 'cases')) void loadAppointmentUnits();
+    if (terminal.has(job.status) && Object.keys(job.services).length) void loadAppointmentReferences();
   }
   lastJob = job.id; lastStatus = job.status;
 }
@@ -404,36 +437,60 @@ $('case-note-form').addEventListener('submit', event => {
     }
   });
 });
-$('appointment-area').addEventListener('change', () => {
-  setUnitChoices();
+$('appointment-province').addEventListener('change', () => {
+  const province = appointmentProvinces.find(item => item.id === $('appointment-province').value);
+  const cities = province?.cities || [];
+  const counts = new Map();
+  for (const {name} of cities) counts.set(name, (counts.get(name) || 0) + 1);
+  appointmentOptions($('appointment-city'), 'شهر را انتخاب کنید',
+    [...cities].sort((a, b) => unitOrder.compare(a.name, b.name))
+      .map(city => [city.id, counts.get(city.name) > 1 ? `${city.name} — ${city.county}` : city.name]));
+  $('appointment-city').disabled = !cities.length;
   $('appointment-summary').textContent = '';
+  void loadAppointmentUnits();
 });
-$('appointment-unit').addEventListener('change', () => { $('appointment-summary').textContent = ''; });
+$('appointment-city').addEventListener('change', () => {
+  $('appointment-summary').textContent = '';
+  void loadAppointmentUnits();
+});
+for (const id of ['appointment-unit', 'appointment-reference']) $(id).addEventListener('change', () => {
+  $('appointment-summary').textContent = '';
+  updateAppointmentControls();
+});
 $('appointment-basis').addEventListener('change', () => {
-  const basis = $('appointment-basis').value;
-  const byUnit = basis === 'unit';
-  $('appointment-unit-fields').hidden = !byUnit;
-  $('appointment-unit').required = byUnit;
-  $('appointment-reference-field').hidden = byUnit;
-  $('appointment-reference').disabled = byUnit;
-  $('appointment-reference-label').textContent = basis === 'notice' ? 'شماره ابلاغیه' : 'شماره پرونده';
   $('appointment-reference').value = '';
   $('appointment-summary').textContent = '';
-  setUnitChoices();
+  setAppointmentReferences();
 });
 $('appointment-form').addEventListener('submit', event => {
   event.preventDefault();
-  if ($('appointment-basis').value === 'unit') {
-    const unit = appointmentUnits.find(unit => unit.key === $('appointment-unit').value);
-    $('appointment-summary').textContent = unit ? `واحد قضایی ${unit.name}` : '';
+  const byUnit = $('appointment-basis').value === 'unit';
+  const selected = $(byUnit ? 'appointment-unit' : 'appointment-reference');
+  if (!selected.value) return;
+  const location = byUnit ? ['appointment-province', 'appointment-city'].map(
+    id => $(id).selectedOptions[0].textContent) : [];
+  $('appointment-summary').textContent = [...location, selected.value].join(' — ');
+});
+$('court-directory-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const file = $('court-directory-file').files[0];
+  if (!file || file.size > 2_000_000) {
+    $('court-directory-status').textContent = 'یک فایل CSV حداکثر دو مگابایتی انتخاب کنید.';
     return;
   }
-  const selected = $('appointment-basis').selectedOptions[0].textContent;
-  const reference = $('appointment-reference').value.trim();
-  $('appointment-summary').textContent = /^[0-9۰-۹٠-٩]{6,22}$/.test(reference)
-    ? `${selected} ${reference}` : 'شمارهٔ کامل را با ارقام فارسی یا انگلیسی وارد کنید.';
+  const button = $('court-directory-submit');
+  button.disabled = true;
+  try {
+    const result = await request('/api/appointment/units/import', {csv: await file.text()});
+    $('court-directory-status').textContent = `${number(result.added)} واحد جدید اضافه شد.`;
+    await loadAppointmentUnits();
+  } catch (error) {
+    $('court-directory-status').textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 });
-$('load').addEventListener('click', () => act(async () => { await loadSummary(); await loadRecords(); await loadAppointmentUnits(); message('نمایش داده‌های ذخیره‌شده تازه شد.'); }));
+$('load').addEventListener('click', () => act(async () => { await loadSummary(); await loadRecords(); await loadAppointmentReferences(); message('نمایش داده‌های ذخیره‌شده تازه شد.'); }));
 $('filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('filter').value!=='cases')$('category-filter').value='';if($('filter').value!=='notifications')$('notice-status-filter').value='';await loadRecords();}));
 $('category-filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('category-filter').value){$('filter').value='cases';$('notice-status-filter').value='';}await loadRecords();}));
 $('notice-status-filter').addEventListener('change', () => act(async()=>{recordsOffset=0;if($('notice-status-filter').value){$('filter').value='notifications';$('category-filter').value='';}await loadRecords();}));
@@ -444,7 +501,7 @@ $('clear').addEventListener('click', () => act(async () => {
   if (!window.confirm('همهٔ داده‌های محلی و یادداشت‌ها حذف شوند؟')) return;
   await request('/api/data/clear', {confirmation: 'حذف داده‌های محلی'});
   $('appointment-summary').textContent = '';
-  await loadAppointmentUnits();
+  await loadAppointmentReferences();
   activeCase = pendingNote = null;
   $('case-result').hidden = true;
   $('case-number').value = $('case-note-text').value = '';
@@ -454,5 +511,6 @@ $('clear').addEventListener('click', () => act(async () => {
   await loadSummary(); await loadRecords(); message('داده‌های محلی پاک شدند.');
 }));
 act(async () => { await loadSummary(); await loadRecords(); message('برنامه آماده است. برای ورود در همین صفحه، اتصال و دریافت را شروع کنید.'); });
-void loadAppointmentUnits();
+void loadAppointmentLocations();
+void loadAppointmentReferences();
 poll();

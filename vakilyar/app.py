@@ -15,6 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, UUID4, field_validator, model_validator
 
 from .browser import BrowserProblem, BrowserWorker
+from .court_directory import PROVINCES, parse_units
 from .security import ProtectionError, WindowsProtector, official_url
 from .storage import Store
 from .extract import identifier, normalize
@@ -46,6 +47,10 @@ class SaveRequest(StrictModel):
 
 class ClearRequest(StrictModel):
     confirmation: Literal["حذف داده‌های محلی"]
+
+
+class DirectoryImport(StrictModel):
+    csv: str = Field(min_length=1, max_length=2_000_000)
 
 
 class CaseRequest(StrictModel):
@@ -354,6 +359,27 @@ def create_app(*, store=None, browser=None, port: int = 8765) -> FastAPI:
         if notice_status and kind is None:
             kind = "notifications"
         return app.state.store.record_page(kind,category,notice_status=notice_status,offset=offset,limit=limit)
+
+    @app.get("/api/appointment/locations")
+    def appointment_locations():
+        return {"provinces": PROVINCES}
+
+    @app.get("/api/appointment/references")
+    def appointment_references():
+        return app.state.store.appointment_references()
+
+    @app.get("/api/appointment/units")
+    def appointment_units(city: str = Query(pattern=r"^[0-9]{4}$")):
+        return {"units": app.state.store.judicial_units(city)}
+
+    @app.post("/api/appointment/units/import")
+    def import_appointment_units(body: DirectoryImport):
+        try:
+            units = parse_units(body.csv)
+        except ValueError as exc:
+            return JSONResponse({"message": str(exc)}, status_code=422)
+        count = app.state.store.import_judicial_units(units)
+        return {"added": count}
 
     @app.post("/api/cases/lookup")
     def lookup_case(body: CaseLookupRequest):

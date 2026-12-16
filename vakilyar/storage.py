@@ -73,6 +73,10 @@ class Store:
                     payload BLOB NOT NULL, created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS case_note_lookup ON case_notes(case_ref);
+                CREATE TABLE IF NOT EXISTS court_directory (
+                    city_code TEXT NOT NULL, unit TEXT NOT NULL,
+                    PRIMARY KEY (city_code, unit)
+                );
             """)
             db.execute("BEGIN IMMEDIATE")
             key = db.execute("SELECT payload FROM case_workspace_key WHERE id=1").fetchone()
@@ -264,6 +268,25 @@ class Store:
         if record["kind"] == "notifications" and "case_number" not in record:
             record["case_number"] = notice_case_number(record["fields"])
         return dict(record, last_seen=row["last_seen"], updated_at=row["updated_at"])
+
+    def appointment_references(self):
+        numbers = {"cases": set(), "notifications": set()}
+        with self.connection() as db:
+            for row in db.execute("SELECT kind, payload FROM records WHERE kind IN ('cases', 'notifications')"):
+                number = identifier(self._decode(row["payload"]).get("source_id", ""))
+                if number:
+                    numbers[row["kind"]].add(number)
+        return {kind: sorted(values) for kind, values in numbers.items()}
+
+    def judicial_units(self, city_code):
+        with self.connection() as db:
+            return [row["unit"] for row in db.execute(
+                "SELECT unit FROM court_directory WHERE city_code=? ORDER BY unit", (city_code,)
+            )]
+
+    def import_judicial_units(self, units):
+        with self.connection() as db:
+            return db.executemany("INSERT OR IGNORE INTO court_directory VALUES (?, ?)", units).rowcount
 
     def clear(self):
         with self.connection() as db:

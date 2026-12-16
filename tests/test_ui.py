@@ -29,6 +29,10 @@ def test_entire_ui_login_otp_progress_flow_without_an_external_window():
                     'storage': {'counts': {}, 'runs': []}, 'job': job}
         elif path.startswith('/api/records'):
             data = {'records': []}
+        elif path == '/api/appointment/locations':
+            data = {'provinces': []}
+        elif path == '/api/appointment/references':
+            data = {'cases': [], 'notifications': []}
         elif path == '/api/sync/start':
             job.update(id='synthetic', status='awaiting_credentials', service='cases')
             data = job
