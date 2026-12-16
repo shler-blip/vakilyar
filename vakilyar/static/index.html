@@ -13,6 +13,36 @@
   <p>اتصال به حساب شخصی و دریافت اطلاعات در پشت‌صحنه؛ همهٔ مراحل در همین صفحه انجام می‌شود.</p>
   <div id="message" role="status" aria-live="polite">در حال بررسی برنامه…</div>
 
+  <section id="case-workspace" aria-labelledby="case-workspace-title">
+    <h2 id="case-workspace-title">مدیریت پرونده‌ها</h2>
+    <form id="case-search" role="search" aria-label="جست‌وجوی پرونده">
+      <label for="case-number">شمارهٔ کامل پرونده</label>
+      <input id="case-number" type="text" inputmode="numeric" dir="ltr" maxlength="64" autocomplete="off" required>
+      <button type="submit">جست‌وجو</button>
+    </form>
+    <p id="case-status" role="status"></p>
+    <div id="case-result" hidden>
+      <h3>پروندهٔ <bdi id="selected-case" dir="ltr"></bdi></h3>
+      <button id="case-refresh" type="button">تازه‌کردن پرونده</button>
+      <h4>ردیف‌های فرعی و اطلاعات منبع</h4>
+      <div id="case-subcases" class="case-list"></div>
+      <h4>سابقهٔ تغییرات دریافت‌شده</h4>
+      <div id="case-history" class="case-list"></div>
+      <div id="case-history-navigation" hidden>
+        <button id="case-history-prev" type="button">تغییرات جدیدتر</button>
+        <button id="case-history-next" type="button">تغییرات قدیمی‌تر</button>
+      </div>
+      <h4>یادداشت‌های دستی</h4>
+      <div id="case-notes"></div>
+      <form id="case-note-form" autocomplete="off">
+        <label for="case-note-text">یادداشت جدید</label>
+        <textarea id="case-note-text" maxlength="4000" rows="4" dir="auto" required></textarea>
+        <button type="submit">ثبت یادداشت</button>
+        <p id="case-note-status" role="status"></p>
+      </form>
+    </div>
+  </section>
+
   <section>
     <h2>اتصال و به‌روزرسانی</h2>
     <fieldset id="scope">
@@ -96,7 +126,7 @@
 
   <section>
     <h2>دادهٔ محلی</h2>
-    <p>این نسخه برای یک حساب شخصی است. اطلاعات پرونده با حفاظت حساب ویندوز روی همین دستگاه نگهداری می‌شود. برای تغییر صاحب حساب ابتدا دریافت را لغو و داده‌ها را پاک کنید.</p>
+    <p>اطلاعات پرونده و یادداشت‌ها با حفاظت حساب ویندوز روی همین دستگاه نگهداری می‌شوند. برای تغییر صاحب حساب ابتدا دریافت را لغو و داده‌ها را پاک کنید.</p>
     <button id="clear">حذف داده‌های محلی و قطع اتصال</button>
   </section>
 </body>
