@@ -48,23 +48,27 @@
   <section aria-labelledby="appointments-title">
     <h2 id="appointments-title">مراکز قضایی و نوبت‌دهی</h2>
     <form id="appointment-form" autocomplete="off">
-      <label for="appointment-province">استان محل جست‌وجو</label>
-      <input id="appointment-province" maxlength="60" required>
-      <label for="appointment-city">شهر محل جست‌وجو</label>
-      <input id="appointment-city" maxlength="60" required>
       <label for="appointment-basis">مبنای مراجعه</label>
-      <select id="appointment-basis"><option value="case">شماره پرونده</option><option value="notice">شماره ابلاغیه</option><option value="unit">واحد قضایی</option></select>
-      <label for="appointment-reference">شماره یا نام واحد</label>
-      <input id="appointment-reference" maxlength="100" required>
-      <button type="submit">آماده‌کردن اطلاعات مراجعه</button>
+      <select id="appointment-basis"><option value="unit">واحد قضایی</option><option value="case">شماره پرونده</option><option value="notice">شماره ابلاغیه</option></select>
+      <div id="appointment-unit-fields">
+        <label for="appointment-area">حوزهٔ درج‌شده در پرونده</label>
+        <select id="appointment-area" disabled><option value="">همهٔ حوزه‌ها</option></select>
+        <label for="appointment-unit">واحد قضایی</label>
+        <select id="appointment-unit" required disabled aria-describedby="appointment-unit-status"><option value="">در حال بارگیری…</option></select>
+        <p id="appointment-unit-status" role="status">فهرست از واحدهای قضاییِ پرونده‌های ذخیره‌شده پر می‌شود.</p>
+      </div>
+      <div id="appointment-reference-field" hidden>
+        <label id="appointment-reference-label" for="appointment-reference">شماره پرونده</label>
+        <input id="appointment-reference" maxlength="22" inputmode="numeric" dir="ltr" required disabled>
+      </div>
+      <button id="appointment-submit" type="submit" disabled>آماده‌کردن اطلاعات مراجعه</button>
       <p id="appointment-summary" role="status"></p>
     </form>
     <ul>
-      <li><a href="https://adliran.ir/" target="_blank" rel="noopener noreferrer">جست‌وجوی واحدهای قضایی در عدل ایران</a> از بخش «سایر سامانه‌ها»، فهرست واحدها را باز کنید و استان و شهر را وارد کنید.</li>
       <li><a href="https://adliran.ir/Turn/Index" target="_blank" rel="noopener noreferrer">درگاه نوبت‌دهی قضایی</a></li>
       <li><a href="https://nobat.kdke.ir/" target="_blank" rel="noopener noreferrer">درگاه نوبت‌دهی دفاتر خدمات قضایی</a></li>
     </ul>
-    <p>اطلاعات فرم فقط در همین صفحه می‌ماند. ورود، انتخاب مرکز و زمان و تأیید نهایی را در درگاه مربوط انجام دهید.</p>
+    <p>اطلاعات فرم در همین صفحه می‌ماند. ثبت نهایی نوبت در درگاه مربوط انجام می‌شود.</p>
   </section>
 
   <section>

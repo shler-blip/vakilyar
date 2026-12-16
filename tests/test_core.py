@@ -191,7 +191,13 @@ def test_case_workspace_browser_search_history_and_note(local):
     worker.progress = Progress()
     record = sample_records()[0]
     store.save("cases", [record], "first")
-    store.save("cases", [{**record, "fields": {**record["fields"], "شعبه": "شعبه تازه"}}], "second")
+    updated = {**record, "fields": {**record["fields"], "شعبه": "شعبه تازه شهرستان نمونه"}}
+    store.save("cases", [
+        updated,
+        {**updated, "key": "other-case-same-branch", "source_id": "140500000000000022"},
+        {**record, "key": "different-branch", "source_id": "140500000000000033",
+         "fields": {"شعبه": "شعبه دوم شهرستان دیگر"}},
+    ], "second")
 
     def serve(route):
         inbound = route.request
@@ -208,6 +214,17 @@ def test_case_workspace_browser_search_history_and_note(local):
         page.route("http://127.0.0.1:8765/**", serve)
         page.goto("http://127.0.0.1:8765/")
         expect(page.locator("#message")).to_contain_text("برنامه آماده است")
+        expect(page.locator("#appointment-unit option")).to_have_count(3)
+        page.locator("#appointment-area").select_option(label="شهرستان نمونه")
+        expect(page.locator("#appointment-unit option")).to_have_count(2)
+        page.locator("#appointment-unit").select_option(label="شعبه تازه شهرستان نمونه")
+        page.locator("#appointment-submit").click()
+        expect(page.locator("#appointment-summary")).to_contain_text("شعبه تازه شهرستان نمونه")
+        page.locator("#appointment-basis").select_option("notice")
+        page.locator("#appointment-reference").fill("۱۴۰۵۰۰۰۰۰۰۰۰۰۰۱")
+        page.locator("#appointment-submit").click()
+        expect(page.locator("#appointment-summary")).to_have_text("شماره ابلاغیه ۱۴۰۵۰۰۰۰۰۰۰۰۰۰۱")
+        assert page.url == "http://127.0.0.1:8765/"
         page.locator("#case-number").fill(record["source_id"])
         page.locator("#case-search button").click()
         expect(page.locator("#selected-case")).to_have_text(record["source_id"])
